@@ -8,6 +8,7 @@
   import {
     insertOpsListRow,
     patchOpsListRow,
+    opsListEpoch,
     peekOpsList,
     putOpsList,
     readOpsList,
@@ -70,6 +71,8 @@
   let notice = $state<string | null>(null);
   /** Last server-args key we already tried, so a miss does not refetch in a loop. */
   let fetchedKey = $state<string | null>(null);
+  /** List generation that `fetchedKey` belongs to. A write bumps the generation. */
+  let fetchedEpoch = $state<number | null>(null);
 
   // Saved in the browser (uiSettings.listPrefs[resource]); empty = defaults.
   const prefsKey = $derived(resourceName);
@@ -160,6 +163,8 @@
     if (queryChanged) await runList([]);
   }
 
+  let listGen = 0;
+
   async function runList(args: string[]) {
     const listSchema = schema;
     if (!listSchema) {
@@ -170,12 +175,14 @@
     }
     const dataset = datasetName;
     if (!dataset) return;
+    const gen = ++listGen;
     loading = true;
     error = null;
     notice = null;
     const name = resourceName;
     try {
       const outcome = await runManifestCommand(listSchema.command, args);
+      if (gen !== listGen) return;
       const model = outcomeToTableModel(outcome, listSchema);
       if (model) {
         putOpsList(name, dataset, args, model);
@@ -190,9 +197,10 @@
         outcomeLogText(outcome) ??
         "No table data in response.";
     } catch (caught) {
+      if (gen !== listGen) return;
       error = caught instanceof Error ? caught.message : String(caught);
     } finally {
-      loading = false;
+      if (gen === listGen) loading = false;
     }
   }
 
@@ -244,12 +252,14 @@
   $effect(() => {
     const name = resourceName;
     const dataset = datasetName;
+    const epoch = opsListEpoch(name);
     if (!schema || !dataset || !prefsReady || prefsBoundTo !== name) return;
     const args = untrack(() => serverArgs);
     if (readOpsList(name, dataset, args)) return;
     const key = `${name}\0${dataset}\0${args.join("\u0000")}`;
-    if (fetchedKey === key) return;
+    if (fetchedKey === key && fetchedEpoch === epoch) return;
     fetchedKey = key;
+    fetchedEpoch = epoch;
     void runList(args);
   });
 </script>

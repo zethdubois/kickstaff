@@ -117,9 +117,7 @@
                   value={values[param.name] == null ? "" : String(values[param.name])}
                   onchange={(event) => setText(param.name, event.currentTarget.value)}
                 >
-                  {#if !param.required}
-                    <option value=""></option>
-                  {/if}
+                  <option value=""></option>
                   {#each param.options as option (option)}
                     <option value={option}>{option}</option>
                   {/each}

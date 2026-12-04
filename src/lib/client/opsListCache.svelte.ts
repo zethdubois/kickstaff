@@ -18,6 +18,8 @@ type Entry = {
 	dataset: string;
 	query: string;
 	model: ResourceTableModel;
+	/** `listEpochs` value when this snapshot was stored. A later write makes it stale. */
+	epoch: number;
 };
 
 type DetailBook = {
@@ -29,6 +31,8 @@ let entries = $state<Record<string, Entry>>({});
 let details = $state<Record<string, DetailBook>>({});
 /** Bumps when a resource's details change, so an open pane can follow. */
 let detailEpochs = $state<Record<string, number>>({});
+/** Bumps when a write makes a resource's list snapshot stale. */
+let listEpochs = $state<Record<string, number>>({});
 
 function bumpDetailEpoch(resource: string): void {
 	detailEpochs[resource] = (detailEpochs[resource] ?? 0) + 1;
@@ -39,6 +43,11 @@ export function opsDetailEpoch(resource: string): number {
 	return detailEpochs[resource] ?? 0;
 }
 
+/** Generation for one resource's list. A write bumps it so the open page reloads. */
+export function opsListEpoch(resource: string): number {
+	return listEpochs[resource] ?? 0;
+}
+
 export function readOpsList(
 	resource: string,
 	dataset: string,
@@ -46,6 +55,7 @@ export function readOpsList(
 ): ResourceTableModel | null {
 	const entry = entries[resource];
 	if (!entry || entry.dataset !== dataset || entry.query !== opsListQueryKey(args)) return null;
+	if (entry.epoch !== (listEpochs[resource] ?? 0)) return null;
 	return entry.model;
 }
 
@@ -65,7 +75,8 @@ export function putOpsList(
 	entries[resource] = {
 		dataset,
 		query: opsListQueryKey(args),
-		model
+		model,
+		epoch: listEpochs[resource] ?? 0
 	};
 	const book = details[resource];
 	if (!book || book.dataset !== dataset) return;
@@ -162,10 +173,22 @@ export function invalidateOpsDetails(
 	bumpDetailEpoch(resource);
 }
 
+/**
+ * The list on screen is out of date. The snapshot stays so the table does not
+ * blank, and `readOpsList` misses until the page stores a new one.
+ */
+export function invalidateOpsList(resource: string, dataset: string | null): void {
+	const entry = entries[resource];
+	if (!entry) return;
+	if (dataset && entry.dataset !== dataset) return;
+	listEpochs[resource] = (listEpochs[resource] ?? 0) + 1;
+}
+
 export function clearOpsListCache(): void {
 	entries = {};
 	details = {};
 	detailEpochs = {};
+	listEpochs = {};
 }
 
 /** Plain snapshot for the console store viewer. Reads the live entries. */

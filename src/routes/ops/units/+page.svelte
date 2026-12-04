@@ -5,7 +5,7 @@
   import { browser } from "$app/environment";
   import { invalidateAll } from "$app/navigation";
   import { onMount } from "svelte";
-  import { peekOpsList, putOpsList, readOpsList } from "$lib/client/opsListCache.svelte";
+  import { opsListEpoch, peekOpsList, putOpsList, readOpsList } from "$lib/client/opsListCache.svelte";
   import { devConsole } from "$lib/devConsole/state.svelte";
   import OpsResourceNav from "$lib/kickagent/OpsResourceNav.svelte";
   import KickagentListFilters from "$lib/kickagent/KickagentListFilters.svelte";
@@ -43,6 +43,8 @@
   let error = $state<string | null>(null);
   let serverArgs = $state<string[]>([]);
   let fetchedKey = $state<string | null>(null);
+  /** List generation that `fetchedKey` belongs to. A write bumps the generation. */
+  let fetchedEpoch = $state<number | null>(null);
 
   const datasetName = $derived(devConsole.dbStatus?.target ?? null);
   const table = $derived(datasetName ? peekOpsList("units", datasetName) : null);
@@ -58,6 +60,8 @@
     if (data.manifest.error) error = data.manifest.error;
   });
 
+  let listGen = 0;
+
   async function runList(args: string[]) {
     const listSchema = schema;
     if (!listSchema) {
@@ -68,11 +72,13 @@
     }
     const dataset = datasetName;
     if (!dataset) return;
+    const gen = ++listGen;
     loading = true;
     error = null;
     serverArgs = args;
     try {
       const outcome = await runManifestCommand(listSchema.command, args);
+      if (gen !== listGen) return;
       const model = outcomeToTableModel(outcome, listSchema);
       if (model) {
         putOpsList("units", dataset, args, model);
@@ -82,9 +88,10 @@
           "No table data in response.";
       }
     } catch (e) {
+      if (gen !== listGen) return;
       error = e instanceof Error ? e.message : String(e);
     } finally {
-      loading = false;
+      if (gen === listGen) loading = false;
     }
   }
 
@@ -112,10 +119,12 @@
 
   $effect(() => {
     const dataset = datasetName;
+    const epoch = opsListEpoch("units");
     if (!schema || !dataset) return;
     if (readOpsList("units", dataset, [])) return;
-    if (fetchedKey === dataset) return;
+    if (fetchedKey === dataset && fetchedEpoch === epoch) return;
     fetchedKey = dataset;
+    fetchedEpoch = epoch;
     void runList([]);
   });
 </script>
