@@ -39,6 +39,21 @@ Copy below the rules; fill in; leave older entries intact.
 
 ## Log
 
+### 2026-12-04 — `staging-klio-migrations`
+
+| Field | Value |
+|-------|--------|
+| Who / host | `[c]` · Enki |
+| Script | `~/backups/kickstaff/staging/2026-12-04_klio-staging-migrate/backup.sh`; apply via `pnpm db:migrate --db staging` |
+| Scope | Staging product DB @ tokaido…; Drizzle migrations `0025_klio_transcripts`, `0026_klio_plans`; created tables `klio_conversations`, `klio_lines`, `klio_plans` |
+| Backup | `~/backups/kickstaff/staging/2026-12-04_klio-staging-migrate/` · `staging.before.dump` sha256 `625b657ec0d5e2e484175b152f5b4993607a1828caaf1032eaf8e875c38f10e3` |
+| What changed | Applied the two pending Klio schema migrations on staging so `/api/klio` can persist transcripts and plans |
+| Verified how | Before apply: `pnpm db:status --db staging` and `pnpm db:migrate:status --db staging` both showed 2 pending (`0025`, `0026`). After apply: `pnpm db:status --db staging` reported `migrations: ok`; direct query confirmed `klio_conversations`, `klio_lines`, and `klio_plans` exist |
+| Data lost or overwritten | **none** (additive schema change only) |
+| Restore | `docker run --rm -e DATABASE_URL_STAGING="$DATABASE_URL_STAGING" -v "$HOME/backups/kickstaff/staging/2026-12-04_klio-staging-migrate:/backup" postgres:18 pg_restore --clean --if-exists --no-owner --dbname "$DATABASE_URL_STAGING" /backup/staging.before.dump` |
+| Follow-ups | Re-test staging `GET /api/klio` and `POST /api/klio`; if 500s persist, inspect server logs for a non-schema cause |
+| Runbook | Human approved running the staging Klio migration in this session |
+
 ### 2026-11-02 — `staging-ops-seed-from-local`
 
 | Field | Value |
