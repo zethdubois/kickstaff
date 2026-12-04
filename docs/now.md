@@ -44,4 +44,4 @@ Low-priority. Not this week’s queue.
 - [ ] `kam:history` — collapse consecutive duplicates
 - [ ] After units are list-detail: drop thin v1 parser path
 - [x] Shared list-detail ops chrome: `/ops/[resource]` (`/ops/gl`, `/ops/sites`). Units stays on its own route.
-- [ ] Toolbar for `role: "structural"` once kickagent documents invoke shape
+- [x] List-toolbar button from `commands[].params` (2026-12-04, kickagent 0.10.0). `gl-create` on `/ops/gl`. A structural command with no `params` stays off the page.

@@ -4,6 +4,7 @@ import type { ResourceTableModel } from '../kickagent/outcomeToTableModel.ts';
 import {
 	mergeDetailRecord,
 	opsListQueryKey,
+	insertListRow,
 	patchListModel,
 	staleDetailIds
 } from './opsListCache.ts';
@@ -33,6 +34,16 @@ describe('ops list cache', () => {
 		assert.equal(next.rows[0]?.name, 'Cash');
 		assert.equal(next.rows[1]?.name, 'Water');
 		assert.equal(patchListModel(current, { id: 9, name: 'Nope' }), current);
+	});
+
+	it('inserts a missing row and patches one that is already there', () => {
+		const current = model();
+		const inserted = insertListRow(current, { id: 9, name: 'Reserve', accountType: 'Asset' });
+		assert.equal(inserted.rows[0]?.name, 'Reserve');
+		assert.equal(inserted.rows.length, 3);
+		const again = insertListRow(inserted, { id: '9', name: 'Reserve fund' });
+		assert.equal(again.rows.length, 3);
+		assert.equal(again.rows[0]?.name, 'Reserve fund');
 	});
 
 	it('merges a patch into a detail and keeps the object when nothing changed', () => {

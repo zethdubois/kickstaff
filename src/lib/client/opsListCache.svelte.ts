@@ -6,7 +6,13 @@
  * Switching database (`app.db`) clears both.
  */
 import type { ResourceTableModel } from '$lib/kickagent/outcomeToTableModel';
-import { mergeDetailRecord, opsListQueryKey, patchListModel, staleDetailIds } from './opsListCache';
+import {
+	insertListRow,
+	mergeDetailRecord,
+	opsListQueryKey,
+	patchListModel,
+	staleDetailIds
+} from './opsListCache';
 
 type Entry = {
 	dataset: string;
@@ -69,6 +75,18 @@ export function putOpsList(
 	for (const id of stale) delete records[id];
 	details[resource] = { dataset, records };
 	bumpDetailEpoch(resource);
+}
+
+/** Put a new record on the current list snapshot. The record's own fields are copied. */
+export function insertOpsListRow(
+	resource: string,
+	dataset: string,
+	record: Record<string, unknown>
+): void {
+	const entry = entries[resource];
+	if (!entry || entry.dataset !== dataset) return;
+	const next = insertListRow(entry.model, record);
+	if (next !== entry.model) entries[resource] = { ...entry, model: next };
 }
 
 export function patchOpsListRow(

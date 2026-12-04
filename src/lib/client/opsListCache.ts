@@ -30,6 +30,24 @@ export function patchListModel(
 	return { ...model, rows };
 }
 
+/** Add a row the list did not have. An id already present is patched in place. */
+export function insertListRow(
+	model: ResourceTableModel,
+	record: Record<string, unknown>
+): ResourceTableModel {
+	const id = record[model.primaryKey];
+	if (id == null || id === '') return model;
+	if (model.rows.some((row) => sameRowId(row[model.primaryKey], id))) {
+		return patchListModel(model, record);
+	}
+	const count = model.meta.count;
+	const meta =
+		typeof count === 'number' && Number.isFinite(count)
+			? { ...model.meta, count: count + 1 }
+			: model.meta;
+	return { ...model, meta, rows: [record, ...model.rows] };
+}
+
 /** Stored scalars that are the same record field, including `1` and `"1"`. */
 export function sameStoredValue(left: unknown, right: unknown): boolean {
 	if (Object.is(left, right)) return true;

@@ -56,7 +56,7 @@ If the resource's save command (`detail.submitCommand`) can express an effect as
 | --------------- | ---- |
 | `query` | Not a button. Fills list/detail. |
 | `write` | Run by Save. |
-| `structural` (`gl-create`, `gl-import`) | Only button candidates (`listButtonCandidateCommands`). Not built yet. |
+| `structural` (`gl-create`, `gl-import`) | A list-toolbar button only when the command has `params` and its name starts with `<resource>-`. That prefix is temporary discovery, not a resource pointer. `gl-import` has no `params`, so it stays off the page. |
 | `shortcut` (`gl-hide`, `gl-retire`; `sugarFor` names the `write` command) | **Skipped.** CLI / console only. |
 | none | Unclassified. Not a button. |
 
@@ -137,15 +137,23 @@ Wiki URLs on port **7097** are valid targeted reads when the wiki is running. Ag
 - Document units and GL as two different host protocols if they are the same class
 - Require a kickstaff PR for a new resource that already fits an existing builder
 
+### Structural params (0.10.0)
+
+`commands[].params` is the blank form for a structural command. The host paints a list-toolbar button when `role` is `structural`, `params` is non-empty, and the name starts with `<resource>-`. That prefix is temporary. `listButtonCandidateCommands` (every structural command) is not the toolbar.
+
+Each param is `name`, `label`, `flag`, `type`, `required`, and optional `options` / `clearValue`. An empty required field blocks submit. An empty optional with `clearValue` sends that literal. An empty optional without it is omitted. A boolean is omitted until the user sets it, then `true` or `false` is sent. The returned detail record is what opens and what is cached. Param `name` is not copied onto that record.
+
+`gl-import` has no `params`. Its `--csv` value is a server path.
+
 ### Feedback this host still needs (open)
 
 These are gaps in the **universal guide**, not missing GL column rows:
 
-1. One written algorithm at the top of `manifest-resources.md` (discover → match → control → identity → save).
+1. One written algorithm at the top of `manifest-resources.md` (discover → match → control → identity → save), including `commands[].params` for a structural blank form.
 2. Lift `resources.units` toward the GL v2 field shape (`recordKey`, per-field `flag`) so one parser covers both.
 3. Say explicitly that a new key of an existing class is a host **reload**.
 
-Until (1) exists, kickstaff agents should still implement GL v2 from the published JSON + the GL section of that doc, and refuse to add more name-specific flag tables.
+Until (1) exists, kickstaff agents should still implement GL v2 from the published JSON + the GL section of that doc, and refuse to add more name-specific flag tables. The create button reads `commands[].params`. Do not name `gl-create` in the page.
 
 ---
 

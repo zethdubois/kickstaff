@@ -15,9 +15,9 @@ import {
   listHostCommandNames,
 } from "$lib/devConsole/commands";
 import {
-  MANIFEST_COMMAND_ROLES,
+  parseManifestCommandList,
   setManifestCommandCache,
-  type ManifestCommandRole,
+  type CachedManifestCommand,
 } from "./manifestCommandCache";
 import {
   listCachedResourceKeys,
@@ -28,16 +28,7 @@ import {
 import { getKickagentPluginSessionUser } from "./pluginSession";
 import { registerManifestServerCommands } from "./registerManifestServerCommands";
 
-type KickagentManifestCommandJson = {
-  name: string;
-  label?: string;
-  description: string;
-  category: string;
-  execution: "local" | "remote";
-  sortOrder?: number;
-  role?: ManifestCommandRole;
-  sugarFor?: string;
-};
+type KickagentManifestCommandJson = CachedManifestCommand;
 
 type KickagentManifestJson = {
   version: string;
@@ -177,42 +168,7 @@ function parseKlioAsk(raw: unknown): boolean {
 }
 
 function parseManifestCommands(raw: unknown): KickagentManifestCommandJson[] {
-  if (!Array.isArray(raw)) return [];
-  const out: KickagentManifestCommandJson[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== "object") continue;
-    const row = item as Record<string, unknown>;
-    const name = typeof row.name === "string" ? row.name.trim() : "";
-    const label = typeof row.label === "string" ? row.label.trim() : "";
-    const description =
-      typeof row.description === "string" ? row.description.trim() : "";
-    const category = typeof row.category === "string" ? row.category.trim() : "";
-    const execution = row.execution;
-    if (!name || !category) continue;
-    if (execution !== "local" && execution !== "remote") continue;
-    const sortOrder =
-      typeof row.sortOrder === "number" && Number.isFinite(row.sortOrder)
-        ? row.sortOrder
-        : undefined;
-    const role = MANIFEST_COMMAND_ROLES.find((r) => r === row.role);
-    const sugarFor =
-      role === "shortcut" &&
-      typeof row.sugarFor === "string" &&
-      row.sugarFor.trim() !== ""
-        ? row.sugarFor.trim()
-        : undefined;
-    out.push({
-      name,
-      ...(label ? { label } : {}),
-      description,
-      category,
-      execution,
-      sortOrder,
-      ...(role ? { role } : {}),
-      ...(sugarFor ? { sugarFor } : {}),
-    });
-  }
-  return out;
+  return parseManifestCommandList(raw);
 }
 
 function resourceKeysFrom(resources: ManifestResources | null | undefined): string[] {

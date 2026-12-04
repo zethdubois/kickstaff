@@ -6,6 +6,7 @@
   import { invalidateAll } from "$app/navigation";
   import { onMount, untrack } from "svelte";
   import {
+    insertOpsListRow,
     patchOpsListRow,
     peekOpsList,
     putOpsList,
@@ -20,6 +21,7 @@
   import OpsResourceNav from "$lib/kickagent/OpsResourceNav.svelte";
   import KickagentListDetailSplitView from "$lib/kickagent/KickagentListDetailSplitView.svelte";
   import KickagentListFilters from "$lib/kickagent/KickagentListFilters.svelte";
+  import KickagentStructuralAction from "$lib/kickagent/KickagentStructuralAction.svelte";
   import {
     buildListFilterArgs,
     outcomeLogText,
@@ -31,6 +33,10 @@
     type ListSort,
   } from "$lib/kickagent/listPrefs";
   import { visibleColumns } from "$lib/kickagent/listTable";
+  import {
+    getManifestCommands,
+    structuralActionsForResource,
+  } from "$lib/kickagent/manifestCommandCache";
   import {
     getListDetailResource,
     type ManifestListFilter,
@@ -71,6 +77,8 @@
   let columnFilters = $state<Record<string, string>>({});
   let sort = $state<ListSort | null>(null);
   let visibleCount = $state(0);
+  /** Account returned by a structural command. The detail pane opens this record. */
+  let revealRecord = $state<Record<string, unknown> | null>(null);
   let prefsReady = $state(false);
   /** Resource name whose prefs are currently in the controls. */
   let prefsBoundTo = $state<string | null>(null);
@@ -80,6 +88,12 @@
   );
 
   const datasetName = $derived(devConsole.dbStatus?.target ?? null);
+  const structuralActions = $derived(
+    structuralActionsForResource(
+      getManifestCommands() ?? data.manifest.commands ?? [],
+      resourceName,
+    ),
+  );
   const serverArgs = $derived(
     schema ? buildListFilterArgs(presenceFilters(schema.filters), filterValues) : [],
   );
@@ -204,6 +218,24 @@
     }
   }
 
+  function onCreated(record: Record<string, unknown>) {
+    const dataset = datasetName;
+    const listSchema = schema;
+    if (!dataset || !listSchema) return;
+    if (peekOpsList(resourceName, dataset)) {
+      insertOpsListRow(resourceName, dataset, record);
+    } else {
+      putOpsList(resourceName, dataset, serverArgs, {
+        presentationRef: `${resourceName}.list`,
+        columns: listSchema.columns,
+        primaryKey: listSchema.primaryKey,
+        rows: [record],
+        meta: { count: 1 },
+      });
+    }
+    revealRecord = record;
+  }
+
   function onRecordUpdated(record: Record<string, unknown>) {
     if (!datasetName) return;
     patchOpsListRow(resourceName, datasetName, record);
@@ -280,6 +312,14 @@
             : `${visibleCount} of ${table.rows.length} shown`}
         </p>
       {/if}
+
+      {#each structuralActions as action (action.name)}
+        <KickagentStructuralAction
+          command={action}
+          recordKey={resource.detail.recordKey}
+          onCreated={onCreated}
+        />
+      {/each}
     </div>
 
     {#if displayModel}
@@ -293,6 +333,7 @@
         bind:sort
         bind:columnFilters
         bind:visibleCount
+        {revealRecord}
       />
     {:else if !loading && !error && !notice}
       <p class="ops__empty">No rows returned.</p>

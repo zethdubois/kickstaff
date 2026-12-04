@@ -41,6 +41,11 @@
     columnFilters?: Record<string, string>;
     /** Rows left after quick filters (for "x of y shown"). */
     visibleCount?: number;
+    /**
+     * A record just returned by a structural command. Open it from these
+     * fields. Do not rebuild it from the form's param names.
+     */
+    revealRecord?: Record<string, unknown> | null;
   };
 
   let {
@@ -54,6 +59,7 @@
     sort = $bindable(null),
     columnFilters = $bindable({}),
     visibleCount = $bindable(0),
+    revealRecord = null,
   }: Props = $props();
 
   const activeSort = $derived(effectiveSort(model.columns, sort));
@@ -336,6 +342,20 @@
     if (!selectedId) return;
     const stillThere = model.rows.some((row) => rowId(row) === selectedId);
     if (!stillThere) clearSelection();
+  });
+
+  // Open a record the list did not load (a create result). Cancel any show still in flight.
+  $effect(() => {
+    const record = revealRecord;
+    if (!record) return;
+    const id = rowId(record);
+    if (!id) return;
+    detailLoadGen += 1;
+    selectedId = id;
+    detailRecord = record;
+    detailLoading = false;
+    detailError = null;
+    rememberDetail(id, record);
   });
 
   // A write or a newer list row drops or replaces the cached detail. Follow it.
@@ -659,18 +679,23 @@
   }
 
   .sortBadge {
-    font-size: 0.65rem;
-    opacity: 0;
+    font-size: 0.7rem;
+    opacity: 0.55;
   }
 
   .sortBtn:hover .sortBadge,
   .sortBtn:focus-visible .sortBadge {
-    opacity: 0.45;
+    opacity: 0.9;
   }
 
   .sortBtn--active .sortBadge,
   .sortBtn--active:hover .sortBadge {
     opacity: 1;
+  }
+
+  /* The last mark sits against the vertical scrollbar. Extra end padding keeps the click on the button. */
+  th:last-child {
+    padding-right: 1.15rem;
   }
 
   .emptyRow td {

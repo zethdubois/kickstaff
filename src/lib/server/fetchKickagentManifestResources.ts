@@ -1,5 +1,9 @@
 import { env } from '$env/dynamic/public';
 import {
+	parseManifestCommandList,
+	type CachedManifestCommand
+} from '$lib/kickagent/manifestCommandCache';
+import {
 	parseManifestResources,
 	type ManifestListDetailResource,
 	type ManifestResources,
@@ -11,6 +15,7 @@ export type KickagentManifestResourcesLoad = {
 	manifestUrl: string | null;
 	manifestVersion: string | null;
 	resources: ManifestResources | null;
+	commands: CachedManifestCommand[];
 	unitsList: ManifestUnitsListResource | null;
 	unitsDetail: ManifestUnitsDetailResource | null;
 	glResource: ManifestListDetailResource | null;
@@ -28,6 +33,7 @@ function emptyLoad(
 		manifestUrl: null,
 		manifestVersion: null,
 		resources: null,
+		commands: [],
 		unitsList: null,
 		unitsDetail: null,
 		glResource: null,
@@ -60,6 +66,7 @@ export async function fetchKickagentManifestResources(): Promise<KickagentManife
 		const manifestVersion =
 			typeof raw.version === 'string' ? raw.version.trim() : null;
 		const resources = parseManifestResources(raw.resources);
+		const commands = parseManifestCommandList(raw.commands);
 		const unitsList = resources?.units?.list ?? null;
 		const unitsDetail = resources?.units?.detail ?? null;
 		const glResource = resources?.listDetail.gl ?? null;
@@ -77,6 +84,7 @@ export async function fetchKickagentManifestResources(): Promise<KickagentManife
 			manifestUrl,
 			manifestVersion,
 			resources,
+			commands,
 			unitsList,
 			unitsDetail,
 			glResource,
