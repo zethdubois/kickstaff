@@ -4,6 +4,7 @@ import type { ManifestResources } from "../kickagent/manifestResourceCache.ts";
 import {
   filterNavDestinations,
   listNavDestinations,
+  withOpsNavLinks,
 } from "./navDestinations.ts";
 
 const resources = {
@@ -31,6 +32,33 @@ describe("listNavDestinations", () => {
     assert.ok(hrefs.includes("/admin/datasets"));
     assert.ok(hrefs.includes("/ops/gl"));
     assert.ok(hrefs.includes("/ops/units"));
+  });
+
+  it("adds a stored resource card when the manifest cache is empty", () => {
+    const next = withOpsNavLinks(listNavDestinations("admin", null), "admin", [
+      { label: "General Ledger Accounts", href: "/ops/gl" },
+    ]);
+    assert.ok(
+      next.some(
+        (dest) => dest.href === "/ops/gl" && dest.label === "General Ledger Accounts",
+      ),
+    );
+  });
+
+  it("does not give stored ops cards to a non-admin", () => {
+    const next = withOpsNavLinks(listNavDestinations("user", null), "user", [
+      { label: "General Ledger Accounts", href: "/ops/gl" },
+    ]);
+    assert.equal(next.some((dest) => dest.href === "/ops/gl"), false);
+  });
+
+  it("keeps the manifest label when a card repeats the path", () => {
+    const next = withOpsNavLinks(listNavDestinations("admin", resources), "admin", [
+      { label: "Other name", href: "/ops/gl" },
+    ]);
+    const gl = next.filter((dest) => dest.href === "/ops/gl");
+    assert.equal(gl.length, 1);
+    assert.equal(gl[0]?.label, "General Ledger Accounts");
   });
 });
 

@@ -5,6 +5,7 @@
 <script lang="ts">
   import { runManifestCommand } from "$lib/kickagent/runManifestCommand";
   import { devConsole } from "./state.svelte";
+  import { setWritesReadout } from "./viewReadout.svelte";
 
   const PAGE = 20;
 
@@ -86,6 +87,28 @@
 
   const from = $derived(total === 0 ? 0 : offset + 1);
   const to = $derived(offset + rows.length);
+
+  function writesText(): string {
+    if (error) return error;
+    if (rows.length === 0) return "";
+    return rows
+      .map((row) => {
+        const when = new Date(row.createdAt);
+        const stamp = Number.isNaN(when.getTime()) ? row.createdAt : when.toLocaleString();
+        const lines = [
+          `${stamp}  ${row.outcome}  ${[row.command, ...row.args].join(" ")}`,
+        ];
+        if (row.summary) lines.push(row.summary);
+        if (row.actorUserId) lines.push(row.actorUserId);
+        return lines.join("\n");
+      })
+      .join("\n\n");
+  }
+
+  $effect(() => {
+    setWritesReadout(writesText());
+    return () => setWritesReadout("");
+  });
 </script>
 
 <div class="writes">

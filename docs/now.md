@@ -1,40 +1,27 @@
 # Now
 
-**Updated:** 2026-10-30  
-**Focus:** Product database + host-supplied ops datasets ([frontend guide](../../kickagent/docs/kickagent/architecture/frontend-guide.md))
+**Updated:** 2026-12-04  
+**Focus:** Finish [H1](plan.md) — GL list-detail host, including Klio on the chart. Do not close H1 until the Klio function feedback is built and tested.
 
-**Kickstaff** is the default frontend. Contract: [frontend-guide.md](../../kickagent/docs/kickagent/architecture/frontend-guide.md). Dataset requirement: [host-ops-database.md](../../kickagent/docs/kickagent/architecture/host-ops-database.md). Standing host aim: [host-mission.md](guides/host-mission.md). Phase outcomes: [plan.md](plan.md).
-
-**Product database** env names: `DATABASE_URL` / `DATABASE_URL_DEV` (not `core_db`, not `PRODUCT_DATABASE_URL`). Ops URLs and user→dataset grants are **table rows** in that database — not config files.
+**Kickstaff** is the default frontend. Contract: [frontend-guide.md](../../kickagent/docs/kickagent/architecture/frontend-guide.md). Klio host contract: [klio-host.md](../../kickagent/docs/kickagent/architecture/klio-host.md). Phase outcomes: [plan.md](plan.md). Publisher queue is Kickagent **1b** (rentable units); this host still has to finish H1 first.
 
 ## This week
 
-- [x] **Product database:** `DATABASE_URL` / `DATABASE_URL_DEV` **are** the product DB URLs (`…/kickstaff_dev` locally). Ops is the other database on that instance (`…/kickagent_ops_dev`, staging/prod `…/kickagent_ops`). Path = database name. Rows hold the ops URL; spawn still rewrites path as bridge.
-- [x] **Dataset table + admin form** per [host-ops-database](../../kickagent/docs/kickagent/architecture/host-ops-database.md): `/admin/datasets`, migration `0023_ops_datasets`, `pnpm seed:ops-datasets`. Seed once from env; then rows win.
-- [x] **Subscriptions:** admin sees all enabled datasets; others need `ops_dataset_grants` (SQL v1). Enforced in `resolveOpsDatabase`.
-- [x] **Active dataset:** active product target name → ops row; inject `opsDatabase` on `/api/kickagent/run`. Browser never sees the URL. (Product multi-DB switch unchanged this pass.)
-- [x] **Do not read kickagent** `.env` **for a database.** Spawn skips kickagent `DATABASE_URL`*; injects host-resolved ops URL / `opsDatabase`.
-- [x] **Wiki/progress proxies:** `/wiki` + `/progress` catch-alls forward to kickagent with Bearer + user headers ([kickstaff-wiki-progress-proxy.md](guides/contracts/kickstaff-wiki-progress-proxy.md)). Staging manual smoke after deploy. Registry rewrite stays in [kickstaff-subscriber-load.md](guides/contracts/kickstaff-subscriber-load.md) §1.
+- [x] **Klio panel salience (2026-12-04):** her bubbles use a stronger green, yours use yellow, and a small copy icon sits on each bubble and on the transcript. Hover states the intent. More function feedback, if any, still blocks the H1 Klio outcome.
+- [ ] **Human smoke:** `/ops/gl` list, include filters, open a row, and save, against the loaded manifest. The 2026-11-03 list-and-open smoke does not count.
+- [ ] **Then close H1:** tick the open outcomes in [plan.md](plan.md), mark H1 **Done**, and rewrite this file. H2 (rentable units) waits on Kickagent’s 1b note; do not start it from here.
 
 Keep ≤7 active bullets.
 
-## Before next prod deploy (do NOT forget)
-
-- [x] **Migrate prod** (2026-10-30): empty product DB @ sakura migrated through `0024`; rental links + admin + `ops_datasets` seeded; created `kickagent_ops` ([data-ops-log](data-ops-log.md)). Kickagent ops migrations still pending if remote commands will use that DB.
-- [x] Staging and dev already have 0021/0022 (verified 2026-10-26). Apply **0023** on each product DB after pull.
-- [x] Heads-up after deploy: everyone signs in once (`ka_session` → `ka_session_<target>`).
-- [x] Rotated `KICKAGENT_SERVICE_TOKEN` and related secrets (finished 2026-10-28).
-
 ## Blocked
 
-- Hosted HTTP cutover: Kickagent `POST /v1/commands/run` now requires `opsDatabase` ([kickagent now](../../kickagent/docs/now.md)). Local spawn still rewrites the env path. Smoke a staging command that uses the API (`KICKAGENT_USE_API=1` or no local CLI).
+*(none)*
 
 ## Done recently
 
-- Ops list snapshots live in a browser store (`opsListCache`) so `/ops/gl`, `/ops/sites`, and `/ops/units` redraw from memory. A cached detail is dropped when a later write or a refreshed list row disagrees with it.
-- Ops datasets table + `/admin/datasets` + `opsDatabase` inject on kickagent run (spawn rewrite bridge remains).
-- Frontend guide pointer in [AGENTS.md](../AGENTS.md); subscriber brief links the contract instead of duplicating it.
-- List-detail host for `resources.gl`; KAM console chrome; host mission doc.
+- **Klio host (2026-11-04 – 11-09):** `klio` namespace, panel, streaming `/api/klio` proxy, product-database transcripts and plans, Confirm/Save/Cancel, chats/actions, R badge, console echo. An ask’s context is still only the page label.
+- **Ops list store (2026-11-09):** `/ops/gl`, `/ops/sites`, and `/ops/units` redraw from memory. A cached detail is dropped when a later write or a refreshed list row disagrees with it. Console **writes** pages `write-audit-list`.
+- **Product database slice (closed 2026-10-30):** `DATABASE_URL` / `DATABASE_URL_DEV` are the product DB. Ops datasets are table rows; `/api/kickagent/run` injects `opsDatabase`. Prod product DB migrated through `0024`. Wiki and progress proxy to Kickagent. See [data-ops-log](data-ops-log.md).
 
 ## How to use this file
 

@@ -1,5 +1,7 @@
 import type { LayoutServerLoad } from './$types';
+import { loadOpsNavForSession } from '$lib/server/opsNav';
 
 export const load: LayoutServerLoad = async ({ locals }) => {
-	return { user: locals.user };
+	const opsNav = await loadOpsNavForSession(locals.user?.role);
+	return { user: locals.user, opsNav };
 };

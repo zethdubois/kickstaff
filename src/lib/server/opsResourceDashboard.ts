@@ -1,5 +1,5 @@
-import { eq } from 'drizzle-orm';
-import { opsResourceLinks } from '$lib/kickagent/opsResources';
+import { eq, like } from 'drizzle-orm';
+import { opsNavLinksFromCards, opsResourceLinks, type OpsNavLink } from '$lib/kickagent/opsResources';
 import type { ManifestResources } from '$lib/kickagent/manifestResourceCache';
 import { getDb } from '$lib/server/db';
 import { dashboardLinks } from '$lib/server/schema';
@@ -49,4 +49,17 @@ export async function ensureOpsResourceDashboardLinks(
 			...values
 		});
 	}
+}
+
+/** Resource cards already stored for the hub. Used when the manifest server is down. */
+export async function listStoredOpsResourceLinks(): Promise<OpsNavLink[]> {
+	const rows = await getDb()
+		.select({
+			label: dashboardLinks.label,
+			href: dashboardLinks.hyperlink,
+			commandKey: dashboardLinks.commandKey
+		})
+		.from(dashboardLinks)
+		.where(like(dashboardLinks.commandKey, 'kickagent:resource:%'));
+	return opsNavLinksFromCards(rows);
 }

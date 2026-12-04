@@ -119,6 +119,44 @@
     reasoningOpen = { ...reasoningOpen, [id]: !reasoningOpen[id] };
   }
 
+  let copiedKey = $state<string | null>(null);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function blockText(line: { id: string; text: string; reasoning?: string[] }): string {
+    if (reasoningOpen[line.id] && line.reasoning?.length) return line.reasoning.join("\n\n");
+    return line.text;
+  }
+
+  function transcriptText(): string {
+    const blocks = klio.lines.flatMap((line) => {
+      const text = line.text.trim();
+      if (!text) return [];
+      const who = line.role === "user" ? "You" : "Klio";
+      return [`${fmtTs(line.ts)}  ${who}\n${text}`];
+    });
+    const plan = klio.plan;
+    if (plan) {
+      const calls = plan.calls.map((call) => callLine(call)).join("\n");
+      blocks.push(`${fmtTs(plan.proposedAt)}  ${plan.title}\n${calls}`);
+    }
+    return blocks.join("\n\n");
+  }
+
+  async function copyText(key: string, text: string) {
+    const body = text.trim();
+    if (!body) return;
+    try {
+      await navigator.clipboard.writeText(body);
+    } catch {
+      return;
+    }
+    copiedKey = key;
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
+      if (copiedKey === key) copiedKey = null;
+    }, 1200);
+  }
+
   async function saveAction() {
     const ok = await klio.act("save");
     if (!ok) return;
@@ -223,7 +261,7 @@
       <div class="headActions">
         <button
           type="button"
-          class="headAction"
+          class="headAction headAction--new"
           aria-label="New chat"
           title="New chat"
           disabled={klio.pending}
@@ -231,7 +269,7 @@
         >
         <button
           type="button"
-          class="headAction"
+          class="headAction headAction--chats"
           class:headAction--on={showChats}
           aria-pressed={showChats}
           aria-label={showChats ? "Current chat" : "Chats and saved actions"}
@@ -240,15 +278,31 @@
           onclick={toggleChats}>{showChats ? "current chat" : "chats/actions"}</button
         >
       </div>
-      <button
-        type="button"
-        class="stampToggle"
-        class:stampToggle--on={showTimestamps}
-        aria-pressed={showTimestamps}
-        aria-label="Show timestamps"
-        title={showTimestamps ? "Hide timestamps" : "Show timestamps"}
-        onclick={toggleTimestamps}>time</button
-      >
+      <div class="headTools">
+        <span class="ribbonSplit" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="stampToggle stampToggle--copy"
+          aria-label="Copy the transcript, with timestamps"
+          title={copiedKey === "transcript" ? "Copied" : "Copy the transcript, with timestamps"}
+          disabled={!transcriptText()}
+          onclick={() => copyText("transcript", transcriptText())}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="5.5" y="5.5" width="8" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.4" />
+            <path d="M10.5 4.5V3.2A1.2 1.2 0 0 0 9.3 2H3.2A1.2 1.2 0 0 0 2 3.2V9.3a1.2 1.2 0 0 0 1.2 1.2H4.5" fill="none" stroke="currentColor" stroke-width="1.4" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="stampToggle stampToggle--time"
+          class:stampToggle--on={showTimestamps}
+          aria-pressed={showTimestamps}
+          aria-label="Show timestamps"
+          title={showTimestamps ? "Hide timestamps" : "Show timestamps"}
+          onclick={toggleTimestamps}>time</button
+        >
+      </div>
     </header>
     <div class="body" bind:this={bodyEl}>
       {#if showChats}
@@ -314,21 +368,34 @@
               class:bubble--klio={line.role === "klio"}
               aria-label={line.role === "user" ? "You" : "Klio"}
             >
-              {#if line.role === "klio" && line.reasoning?.length}
+              <div class="bubbleTools">
+                {#if line.role === "klio" && line.reasoning?.length}
+                  <button
+                    type="button"
+                    class="reason"
+                    class:reason--on={reasoningOpen[line.id]}
+                    aria-pressed={!!reasoningOpen[line.id]}
+                    aria-label={reasoningOpen[line.id] ? "Show reply" : "Show reasoning"}
+                    title={reasoningOpen[line.id] ? "Show reply" : "Show reasoning"}
+                    onclick={() => toggleReasoning(line.id)}>R</button
+                  >
+                {/if}
                 <button
                   type="button"
-                  class="reason"
-                  class:reason--on={reasoningOpen[line.id]}
-                  aria-pressed={!!reasoningOpen[line.id]}
-                  aria-label={reasoningOpen[line.id] ? "Show reply" : "Show reasoning"}
-                  title={reasoningOpen[line.id] ? "Show reply" : "Show reasoning"}
-                  onclick={() => toggleReasoning(line.id)}>R</button
+                  class="copy"
+                  aria-label="Copy this message"
+                  title={copiedKey === line.id ? "Copied" : "Copy this message"}
+                  disabled={!blockText(line).trim()}
+                  onclick={() => copyText(line.id, blockText(line))}
                 >
-              {/if}
-              <pre class="text" class:text--reason={!!line.reasoning?.length}
-                >{reasoningOpen[line.id] && line.reasoning
-                  ? line.reasoning.join("\n\n")
-                  : line.text}</pre
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <rect x="5.5" y="5.5" width="8" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.4" />
+                    <path d="M10.5 4.5V3.2A1.2 1.2 0 0 0 9.3 2H3.2A1.2 1.2 0 0 0 2 3.2V9.3a1.2 1.2 0 0 0 1.2 1.2H4.5" fill="none" stroke="currentColor" stroke-width="1.4" />
+                  </svg>
+                </button>
+              </div>
+              <pre class="text text--tools" class:text--reason={!!line.reasoning?.length}
+                >{blockText(line)}</pre
               >
             </div>
           </div>
@@ -434,15 +501,28 @@
 
   .headActions {
     display: flex;
-    flex: 1;
     gap: 0.35rem;
     min-width: 0;
   }
 
+  .headTools {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex: 0 0 auto;
+  }
+
+  .ribbonSplit {
+    width: 1px;
+    height: 1rem;
+    background: #3a4254;
+    flex: 0 0 auto;
+  }
+
   .headAction {
     appearance: none;
-    flex: 1;
-    min-width: 0;
+    flex: 0 0 auto;
     font: inherit;
     font-size: 0.58rem;
     font-weight: 700;
@@ -450,22 +530,33 @@
     text-transform: lowercase;
     padding: 0.12rem 0.4rem;
     border-radius: 4px;
-    background: transparent;
-    color: #9aa3b3;
-    border: 1px solid #2a2f3a;
+    border: 1px solid transparent;
     cursor: pointer;
   }
 
-  .headAction:hover:not(:disabled) {
-    background: #1a1f29;
-    color: #fff;
-    border-color: #3a4254;
+  .headAction--new {
+    background: #1c2033;
+    color: #c9cce0;
+    border-color: #3a4060;
   }
 
-  .headAction--on {
-    background: #1a2a3d;
-    color: #8ab4f8;
-    border-color: #2a4a6a;
+  .headAction--new:hover:not(:disabled) {
+    background: #242840;
+    color: #e4e6f4;
+    border-color: #4a5480;
+  }
+
+  .headAction--chats {
+    background: #221c2c;
+    color: #d4cce0;
+    border-color: #453a58;
+  }
+
+  .headAction--chats:hover:not(:disabled),
+  .headAction--chats.headAction--on {
+    background: #2e2440;
+    color: #ebe4f4;
+    border-color: #6a5890;
   }
 
   .headAction:disabled {
@@ -680,16 +771,47 @@
     text-transform: uppercase;
     padding: 0.12rem 0.4rem;
     border-radius: 4px;
-    background: transparent;
-    color: #6a7384;
-    border: 1px solid #2a2f3a;
+    border: 1px solid transparent;
     cursor: pointer;
   }
 
-  .stampToggle--on {
-    background: #1a2a3d;
-    color: #8ab4f8;
-    border-color: #2a4a6a;
+  .stampToggle--copy {
+    display: grid;
+    place-items: center;
+    min-width: 2.35rem;
+    background: #1c2028;
+    color: #c5cad3;
+    border-color: #3a4254;
+  }
+
+  .stampToggle--copy svg {
+    width: 0.72rem;
+    height: 0.72rem;
+    display: block;
+  }
+
+  .stampToggle--copy:hover:not(:disabled) {
+    background: #262b36;
+    color: #fff;
+    border-color: #4a5568;
+  }
+
+  .stampToggle--copy:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .stampToggle--time {
+    background: #1a2433;
+    color: #b7c7dc;
+    border-color: #31445c;
+  }
+
+  .stampToggle--time:hover,
+  .stampToggle--time.stampToggle--on {
+    background: #1e3348;
+    color: #d5e4f6;
+    border-color: #3d5f86;
   }
 
   .close {
@@ -770,10 +892,45 @@
     border-left-width: 3px;
   }
 
-  .reason {
+  .bubbleTools {
     position: absolute;
-    top: 0.28rem;
-    right: 0.28rem;
+    top: 0.22rem;
+    right: 0.18rem;
+    display: flex;
+    align-items: center;
+    gap: 0.12rem;
+  }
+
+  .copy {
+    appearance: none;
+    width: 1.05rem;
+    height: 1.05rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    opacity: 0.42;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+
+  .copy svg {
+    width: 0.72rem;
+    height: 0.72rem;
+    display: block;
+  }
+
+  .copy:hover:not(:disabled) {
+    opacity: 1;
+  }
+
+  .copy:disabled {
+    opacity: 0.2;
+    cursor: default;
+  }
+
+  .reason {
     appearance: none;
     width: 1.15rem;
     height: 1.15rem;
@@ -796,24 +953,28 @@
     background: #1c1430;
   }
 
+  .text--tools {
+    padding-right: 1.2rem;
+  }
+
   .text--reason {
-    padding-right: 1.35rem;
+    padding-right: 2.45rem;
   }
 
-  /* Cool slate — your turns. */
+  /* Yellow — your turns. */
   .bubble--user {
-    background: #16181e;
-    border-color: #2e3340;
-    border-left-color: #7a8496;
-    color: #c5cad3;
+    background: #1c170c;
+    border-color: #5a4a1e;
+    border-left-color: #e2b340;
+    color: #f0d078;
   }
 
-  /* Blue-green wash — Klio's replies. */
+  /* Green — Klio's replies. */
   .bubble--klio {
-    background: #0d1818;
-    border-color: #1e3a36;
-    border-left-color: #62d4a3;
-    color: #d4ebe0;
+    background: #0e1c16;
+    border-color: #245c48;
+    border-left-color: #3dcc8a;
+    color: #7ee0b0;
   }
 
   .text {

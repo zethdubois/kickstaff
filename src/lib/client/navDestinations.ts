@@ -1,6 +1,7 @@
 import { cities, rentalPagePath } from "$lib/cities";
 import {
   opsResourceLinks,
+  type OpsNavLink,
   type OpsResourceLink,
 } from "$lib/kickagent/opsResources";
 import type { ManifestResources } from "$lib/kickagent/manifestResourceCache";
@@ -51,6 +52,28 @@ export function listNavDestinations(
   const ops = opsResourceLinks(resources).map(opsDestination);
   const seen = new Set(allowed.map((dest) => dest.href));
   return [...allowed, ...ops.filter((dest) => !seen.has(dest.href))];
+}
+
+/**
+ * Add stored resource cards the manifest cache does not already list.
+ * Non-admins never receive them. Duplicate paths stay with the manifest entry.
+ */
+export function withOpsNavLinks(
+  destinations: readonly NavDestination[],
+  role: string | null | undefined,
+  links: readonly OpsNavLink[],
+): NavDestination[] {
+  if (role !== "admin" || links.length === 0) return [...destinations];
+  const seen = new Set(destinations.map((dest) => dest.href));
+  const extra: NavDestination[] = [];
+  for (const link of links) {
+    const label = link.label.trim();
+    const href = link.href.trim();
+    if (!label || !href.startsWith("/ops/") || seen.has(href)) continue;
+    seen.add(href);
+    extra.push({ label, href, role: "admin" });
+  }
+  return [...destinations, ...extra];
 }
 
 /** Substring match on the label and the path. Empty query returns the full list. */

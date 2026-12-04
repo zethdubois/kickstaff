@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { opsResourceLinks } from './opsResources.ts';
+import { opsNavLinksFromCards, opsResourceLinks } from './opsResources.ts';
 import type { ManifestResources } from './manifestResourceCache.ts';
 
 describe('opsResourceLinks', () => {
@@ -32,5 +32,22 @@ describe('opsResourceLinks', () => {
 
 	it('is empty without a manifest', () => {
 		assert.deepEqual(opsResourceLinks(null), []);
+	});
+});
+
+describe('opsNavLinksFromCards', () => {
+	it('keeps resource cards and drops other dashboard rows', () => {
+		assert.deepEqual(
+			opsNavLinksFromCards([
+				{
+					label: 'General Ledger Accounts',
+					href: '/ops/gl',
+					commandKey: 'kickagent:resource:gl'
+				},
+				{ label: 'Wiki', href: '/wiki', commandKey: 'kickagent:doc:wiki' },
+				{ label: ' ', href: '/ops/sites', commandKey: 'kickagent:resource:sites' }
+			]),
+			[{ label: 'General Ledger Accounts', href: '/ops/gl' }]
+		);
 	});
 });

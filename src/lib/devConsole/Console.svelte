@@ -18,7 +18,10 @@
   } from "$lib/client/consoleUi.svelte";
   import KickagentListFilters from "$lib/kickagent/KickagentListFilters.svelte";
   import { getUnitsListSchema } from "$lib/kickagent/manifestResourceCache";
+  import { formatStoreReadout } from "./storeReadout";
   import StoreTree from "./StoreTree.svelte";
+  import { getWritesReadout } from "./viewReadout.svelte";
+  import { opsListSnapshot } from "$lib/client/opsListCache.svelte";
   import WritesLog from "./WritesLog.svelte";
 
   let bodyEl: HTMLDivElement | undefined = $state();
@@ -48,6 +51,10 @@
       : devConsole.kickagentModeActive
         ? "hello · :help · :exit"
         : "help · history · ↑↓ recall · (`) toggles console",
+  );
+
+  const viewTitle = $derived(
+    view === "writes" ? "Writes" : view === "stores" ? "Stores" : "Console",
   );
 
   const unitsListSchema = $derived(
@@ -97,12 +104,42 @@
     setShowTimestamps(!showTimestamps);
   }
 
-  function toggleStores() {
-    view = view === "stores" ? "console" : "stores";
+  function selectView(next: "console" | "stores" | "writes") {
+    view = next;
   }
 
-  function toggleWrites() {
-    view = view === "writes" ? "console" : "writes";
+  let copied = $state(false);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function currentReadout(): string {
+    if (view === "writes") return getWritesReadout();
+    if (view === "stores") return formatStoreReadout(opsListSnapshot());
+    return devConsole.entries
+      .map((entry) => `${fmtTs(entry.ts)}  ${entry.message}`)
+      .join("\n");
+  }
+
+  const copyHint = $derived(
+    view === "writes"
+      ? "Copy this writes page, with timestamps"
+      : view === "stores"
+        ? "Copy the store"
+        : "Copy the console log, with timestamps",
+  );
+
+  async function copyReadout() {
+    const body = currentReadout().trim();
+    if (!body) return;
+    try {
+      await navigator.clipboard.writeText(body);
+    } catch {
+      return;
+    }
+    copied = true;
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
+      copied = false;
+    }, 1200);
   }
 
   onMount(() => {
@@ -125,7 +162,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <aside
     class="consolePane"
-    aria-label="Console"
+    aria-label={viewTitle}
     style:z-index={consoleOnTop ? Z_CONSOLE_TOP : Z_CONSOLE_BASE}
     onfocusin={onConsoleInteract}
     onpointerdown={onConsoleInteract}
@@ -138,39 +175,61 @@
         aria-label="Close console">×</button
       >
       <div class="headMain">
-        <span class="title">Console</span>
+        <div class="tabs" role="tablist" aria-label="Console views">
+          <button
+            type="button"
+            class="tab"
+            class:tab--on={view === "console"}
+            role="tab"
+            aria-selected={view === "console"}
+            onclick={() => selectView("console")}>Console</button
+          >
+          <button
+            type="button"
+            class="tab"
+            class:tab--on={view === "writes"}
+            role="tab"
+            aria-selected={view === "writes"}
+            onclick={() => selectView("writes")}>Writes</button
+          >
+          <button
+            type="button"
+            class="tab"
+            class:tab--on={view === "stores"}
+            role="tab"
+            aria-selected={view === "stores"}
+            onclick={() => selectView("stores")}>Stores</button
+          >
+        </div>
         {#if devConsole.dbStatus}
           <span
             class="dbBadge"
             class:dbBadge--staging={devConsole.dbStatus.target === "staging"}
             class:dbBadge--prod={devConsole.dbStatus.target === "prod"}
-            title={devConsole.dbStatus.label}
+            title={`This console is on the ${devConsole.dbStatus.target} database (${devConsole.dbStatus.host}/${devConsole.dbStatus.database})`}
+            aria-label={`This console is on the ${devConsole.dbStatus.target} database`}
           >
             {devConsole.dbStatus.target}
           </span>
         {/if}
         <div class="headTools">
+          <span class="ribbonSplit" aria-hidden="true"></span>
           <button
             type="button"
-            class="stampToggle"
-            class:stampToggle--on={view === "writes"}
-            aria-pressed={view === "writes"}
-            aria-label={view === "writes" ? "Show console" : "Show writes"}
-            title={view === "writes" ? "Show console" : "Show writes"}
-            onclick={toggleWrites}>{view === "writes" ? "console" : "writes"}</button
+            class="stampToggle stampToggle--copy"
+            aria-label={copyHint}
+            title={copied ? "Copied" : copyHint}
+            disabled={!currentReadout().trim()}
+            onclick={copyReadout}
           >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="5.5" y="5.5" width="8" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.4" />
+              <path d="M10.5 4.5V3.2A1.2 1.2 0 0 0 9.3 2H3.2A1.2 1.2 0 0 0 2 3.2V9.3a1.2 1.2 0 0 0 1.2 1.2H4.5" fill="none" stroke="currentColor" stroke-width="1.4" />
+            </svg>
+          </button>
           <button
             type="button"
-            class="stampToggle"
-            class:stampToggle--on={view === "stores"}
-            aria-pressed={view === "stores"}
-            aria-label={view === "stores" ? "Show console" : "Show stores"}
-            title={view === "stores" ? "Show console" : "Show stores"}
-            onclick={toggleStores}>{view === "stores" ? "console" : "stores"}</button
-          >
-          <button
-            type="button"
-            class="stampToggle"
+            class="stampToggle stampToggle--time"
             class:stampToggle--on={showTimestamps}
             aria-pressed={showTimestamps}
             aria-label="Show timestamps"
@@ -277,11 +336,11 @@
 
   .head {
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     justify-content: flex-start;
-    gap: 0.35rem;
-    padding: 0.35rem 0.75rem 0.35rem 0.2rem;
-    border-bottom: 1px solid #1d2129;
+    gap: 0.2rem;
+    padding: 0.4rem 0.55rem 0 0.15rem;
+    border-bottom: 1px solid #2a2f3a;
     background: #0f1218;
   }
 
@@ -292,30 +351,59 @@
 
   .headMain {
     display: flex;
-    align-items: center;
-    gap: 0.5rem;
+    align-items: flex-end;
+    gap: 0.55rem;
     flex: 1;
     min-width: 0;
   }
 
-  .title {
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    font-size: 0.68rem;
-    color: #9aa3b3;
-    text-transform: uppercase;
+  .tabs {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    min-width: 0;
+    margin-bottom: -1px;
   }
 
-  .dbBadge {
-    font-size: 0.58rem;
+  .tab {
+    appearance: none;
+    margin: 0;
+    padding: 0.42rem 0.55rem 0.38rem;
+    border: 1px solid transparent;
+    border-bottom: 0;
+    border-radius: 5px 5px 0 0;
+    background: transparent;
+    color: #6a7384;
+    font: inherit;
+    font-size: 0.62rem;
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    padding: 0.12rem 0.4rem;
-    border-radius: 4px;
+    cursor: pointer;
+  }
+
+  .tab:hover {
+    color: #c5cad3;
+    background: #161b24;
+  }
+
+  .tab--on {
+    color: #e8eaef;
+    background: #0b0d11;
+    border-color: #2a2f3a;
+  }
+
+  .dbBadge {
+    align-self: center;
+    font-size: 0.62rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    padding: 0.08rem 0.55rem;
+    border-radius: 999px;
     background: #1a2a3d;
     color: #8ab4f8;
-    border: 1px solid #2a4a6a;
+    border: 0;
     max-width: 12rem;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -336,8 +424,17 @@
 
   .headTools {
     margin-left: auto;
+    align-self: center;
     display: flex;
+    align-items: center;
     gap: 0.35rem;
+    flex: 0 0 auto;
+  }
+
+  .ribbonSplit {
+    width: 1px;
+    height: 1rem;
+    background: #3a4254;
     flex: 0 0 auto;
   }
 
@@ -350,21 +447,53 @@
     text-transform: uppercase;
     padding: 0.12rem 0.4rem;
     border-radius: 4px;
-    background: transparent;
-    color: #6a7384;
-    border: 1px solid #2a2f3a;
+    border: 1px solid transparent;
     cursor: pointer;
   }
 
-  .stampToggle--on {
-    background: #1a2a3d;
-    color: #8ab4f8;
-    border-color: #2a4a6a;
+  .stampToggle--copy {
+    display: grid;
+    place-items: center;
+    min-width: 2.35rem;
+    background: #1c2028;
+    color: #c5cad3;
+    border-color: #3a4254;
+  }
+
+  .stampToggle--copy svg {
+    width: 0.72rem;
+    height: 0.72rem;
+    display: block;
+  }
+
+  .stampToggle--copy:hover:not(:disabled) {
+    background: #262b36;
+    color: #fff;
+    border-color: #4a5568;
+  }
+
+  .stampToggle--copy:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .stampToggle--time {
+    background: #1a2433;
+    color: #b7c7dc;
+    border-color: #31445c;
+  }
+
+  .stampToggle--time:hover,
+  .stampToggle--time.stampToggle--on {
+    background: #1e3348;
+    color: #d5e4f6;
+    border-color: #3d5f86;
   }
 
   .close {
     appearance: none;
     flex: 0 0 auto;
+    align-self: center;
     background: transparent;
     color: #9aa3b3;
     border: 0;

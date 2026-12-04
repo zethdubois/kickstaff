@@ -19,7 +19,10 @@
     klogInfo,
     klogWarn,
   } from "$lib/devConsole/state.svelte";
-  import { getManifestResources } from "$lib/kickagent/manifestResourceCache";
+  import {
+    getManifestResources,
+    setManifestResourceCache,
+  } from "$lib/kickagent/manifestResourceCache";
   import {
     registerRefreshTarget,
     unregisterRefreshTarget,
@@ -38,6 +41,7 @@
   import {
     filterNavDestinations,
     listNavDestinations,
+    withOpsNavLinks,
     type NavDestination,
   } from "$lib/client/navDestinations";
   import { CONSOLE_WIDTH } from "$lib/shellLayout";
@@ -100,9 +104,13 @@
   );
 
   function refreshNavCatalog() {
-    navCatalog = listNavDestinations(
-      page.data.user?.role,
-      getManifestResources(),
+    const resources = page.data.opsNav?.resources;
+    if (resources && !getManifestResources()) setManifestResourceCache(resources);
+    const role = page.data.user?.role;
+    navCatalog = withOpsNavLinks(
+      listNavDestinations(role, getManifestResources()),
+      role,
+      page.data.opsNav?.links ?? [],
     );
   }
 
@@ -162,6 +170,7 @@
   $effect(() => {
     page.url.pathname;
     page.data.user?.role;
+    page.data.opsNav;
     refreshNavCatalog();
   });
 

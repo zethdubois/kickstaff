@@ -1,5 +1,11 @@
 import type { ManifestResources } from './manifestResourceCache';
 
+/** A stored Kickagent Resources card, enough for the location field when the manifest is down. */
+export type OpsNavLink = {
+	label: string;
+	href: string;
+};
+
 /** One manifest resource that has an ops page. */
 export type OpsResourceLink = {
 	name: string;
@@ -40,4 +46,21 @@ export function opsResourceLinks(resources: ManifestResources | null): OpsResour
 			href: opsResourceHref(name)
 		};
 	});
+}
+
+const RESOURCE_CARD_PREFIX = 'kickagent:resource:';
+
+/** Location-field addresses from dashboard rows this host owns. Other cards are ignored. */
+export function opsNavLinksFromCards(
+	rows: readonly { label: string; href: string | null; commandKey: string | null }[]
+): OpsNavLink[] {
+	const links: OpsNavLink[] = [];
+	for (const row of rows) {
+		if (!row.commandKey?.startsWith(RESOURCE_CARD_PREFIX)) continue;
+		const label = row.label.trim();
+		const href = row.href?.trim() ?? '';
+		if (!label || !href.startsWith('/ops/')) continue;
+		links.push({ label, href });
+	}
+	return links;
 }
