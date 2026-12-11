@@ -207,6 +207,51 @@ describe('parseManifestResources', () => {
 		});
 	});
 
+	it('keeps exact-filter option strings and drops an empty options array', () => {
+		const parsed = parseManifestResources({
+			gl: {
+				class: 'list-detail',
+				version: 2,
+				list: {
+					command: 'gl-list',
+					primaryKey: 'id',
+					rowsKey: 'rows',
+					columns: [{ key: 'accountType', label: 'Type', type: 'string' }],
+					filters: [
+						{
+							key: 'accountType',
+							flag: '--type',
+							type: 'string',
+							match: 'exact',
+							label: 'Type',
+							options: ['Asset', 'Other Income', '']
+						},
+						{
+							key: 'name',
+							flag: '--name',
+							type: 'string',
+							match: 'exact',
+							label: 'Name',
+							options: []
+						}
+					]
+				},
+				detail: {
+					command: 'gl-show',
+					titleKey: 'name',
+					recordKey: 'account',
+					fields: [{ key: 'id', label: 'Id', type: 'uuid', editable: false }]
+				}
+			}
+		});
+		const filters = parsed?.listDetail.gl?.list.filters ?? [];
+		assert.deepEqual(filters.find((filter) => filter.key === 'accountType')?.options, [
+			'Asset',
+			'Other Income'
+		]);
+		assert.equal(filters.find((filter) => filter.key === 'name')?.options, undefined);
+	});
+
 	it('returns null when nothing parseable', () => {
 		assert.equal(parseManifestResources({}), null);
 		assert.equal(

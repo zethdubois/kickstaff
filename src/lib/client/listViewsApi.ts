@@ -48,7 +48,7 @@ export async function saveListView(
 	}
 }
 
-export async function deleteListView(id: string): Promise<Ok<Record<string, never>> | Err> {
+export async function deleteListView(id: string): Promise<{ ok: true } | Err> {
 	try {
 		const res = await fetch(`/api/list-views/${id}`, { method: 'DELETE' });
 		if (!res.ok) return { ok: false, message: await readMessage(res, 'Could not delete the view.') };

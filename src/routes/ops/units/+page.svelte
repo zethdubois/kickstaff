@@ -22,8 +22,18 @@
   } from "$lib/kickagent/outcomeToTableModel";
   import { runManifestCommand } from "$lib/kickagent/runManifestCommand";
   import { usePageLocation } from "$lib/client/pageLocation.svelte";
+  import { saveShowViewGears as persistShowViewGears } from "$lib/client/globalAppSettingsApi";
 
   let { data } = $props();
+  let showViewGears = $state(data.showViewGears !== false);
+
+  async function setShowViewGears(on: boolean) {
+    const previous = showViewGears;
+    showViewGears = on;
+    const result = await persistShowViewGears(on);
+    if (!result.ok) showViewGears = previous;
+    else showViewGears = result.showViewGears;
+  }
 
   /** Prefer server-loaded schema (no race with layout reload); fall back to client cache. */
   const schema = $derived(
@@ -134,7 +144,12 @@
 </svelte:head>
 
 <div class="ops">
-  <OpsResourceNav links={data.opsLinks} current="units" />
+  <OpsResourceNav
+    links={data.opsLinks}
+    current="units"
+    {showViewGears}
+    onShowViewGears={setShowViewGears}
+  />
 
   <header class="ops__header">
     <p class="ops__lead">

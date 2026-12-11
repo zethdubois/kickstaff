@@ -9,9 +9,12 @@
   type Props = {
     links: OpsResourceLink[];
     current: string;
+    /** App-wide. Checked shows every view-setting gear. */
+    showViewGears?: boolean;
+    onShowViewGears?: (on: boolean) => void;
   };
 
-  let { links, current }: Props = $props();
+  let { links, current, showViewGears = true, onShowViewGears }: Props = $props();
 </script>
 
 <nav class="ops__nav" aria-label="Ops">
@@ -26,13 +29,35 @@
       <a class="ops__navLink" href={link.href}>{link.shortLabel}</a>
     {/if}
   {/each}
+  <label class="ops__gears" title="Config views">
+    <input
+      type="checkbox"
+      checked={showViewGears}
+      aria-label="Config views"
+      onchange={(event) => onShowViewGears?.(event.currentTarget.checked)}
+    />
+    <span>Config views</span>
+  </label>
 </nav>
 
 <style>
   .ops__nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     margin-bottom: 0.75rem;
     font-size: 0.88rem;
     color: color-mix(in srgb, currentColor 65%, transparent);
+  }
+
+  .ops__gears {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-left: auto;
+    font-weight: 600;
+    color: color-mix(in srgb, currentColor 88%, transparent);
+    white-space: nowrap;
   }
 
   .ops__navCategory {

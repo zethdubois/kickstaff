@@ -1,5 +1,5 @@
 /**
- * Generic list table helpers: sort, quick (substring) filter, column visibility,
+ * Generic list table helpers: sort, header filters, column visibility,
  * and optional parent/child hierarchy paint.
  * No resource-name constants — everything comes from manifest columns/filters.
  */
@@ -43,7 +43,7 @@ function stripParentPrefix(key: string): string | null {
 	return rest.charAt(0).toLowerCase() + rest.slice(1);
 }
 
-/** Boolean columns have no quick filter (they read yes/no). */
+/** Substring header filters skip boolean columns (those use yes / any / no). */
 export function isFilterableColumn(column: ManifestResourceColumn): boolean {
 	return column.type !== 'boolean';
 }
@@ -123,9 +123,17 @@ function haystack(value: unknown, column: ManifestResourceColumn): string {
 	return `${String(value)}\n${formatPresentationCell(value, column.type)}`.toLowerCase();
 }
 
+/** `yes` / `true` and `no` / `false`. Anything else is not a boolean filter. */
+function booleanNeedle(needle: string): boolean | null {
+	if (needle === 'yes' || needle === 'true' || needle === 'y') return true;
+	if (needle === 'no' || needle === 'false' || needle === 'n') return false;
+	return null;
+}
+
 /**
- * Quick filter: every non-blank column filter must be a case-insensitive substring of that
- * cell's raw or displayed value. Filters for columns not shown are ignored.
+ * Header filter: every active column filter must match. Loaded rows only.
+ * Text columns match a case-insensitive substring of the raw or displayed value.
+ * Boolean columns match yes/no. Filters for columns not in `columns` are ignored.
  */
 export function filterRows(
 	rows: readonly Row[],
@@ -133,7 +141,6 @@ export function filterRows(
 	columnFilters: Readonly<Record<string, string>>
 ): Row[] {
 	const active = columns
-		.filter(isFilterableColumn)
 		.map((column) => ({
 			column,
 			needle: (columnFilters[column.key] ?? '').trim().toLowerCase()
@@ -141,7 +148,15 @@ export function filterRows(
 		.filter((entry) => entry.needle !== '');
 	if (active.length === 0) return [...rows];
 	return rows.filter((row) =>
-		active.every(({ column, needle }) => haystack(row[column.key], column).includes(needle))
+		active.every(({ column, needle }) => {
+			if (column.type === 'boolean') {
+				const want = booleanNeedle(needle);
+				if (want === null) return true;
+				return (row[column.key] === true) === want;
+			}
+			if (!isFilterableColumn(column)) return true;
+			return haystack(row[column.key], column).includes(needle);
+		})
 	);
 }
 

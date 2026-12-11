@@ -16,6 +16,8 @@ export type ManifestListFilter = {
 	type: CommandPresentationFieldType;
 	match: ManifestFilterMatch;
 	label: string;
+	/** Exact-match choices. Present only when the manifest publishes a non-empty array. */
+	options?: string[];
 };
 
 export type ManifestResourceColumn = {
@@ -271,12 +273,16 @@ function parseFilters(raw: unknown): ManifestListFilter[] {
 		const label = typeof row.label === 'string' ? row.label.trim() : key;
 		const match = typeof row.match === 'string' ? row.match : '';
 		if (!key || !flag || !isFieldType(row.type) || !matches.has(match)) continue;
+		const options = Array.isArray(row.options)
+			? row.options.filter((option): option is string => typeof option === 'string' && option.trim() !== '')
+			: [];
 		out.push({
 			key,
 			flag,
 			type: row.type,
 			match: match as ManifestFilterMatch,
-			label
+			label,
+			...(options.length > 0 ? { options } : {})
 		});
 	}
 	return out;

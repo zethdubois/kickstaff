@@ -95,8 +95,10 @@ describe('filterRows', () => {
 		assert.equal(filterRows(rows, columns, { name: '  ' }).length, 3);
 	});
 
-	it('ignores boolean columns and columns not shown', () => {
-		assert.equal(filterRows(rows, columns, { hidden: 'true' }).length, 3);
+	it('filters boolean columns on yes/no and ignores columns not in the list', () => {
+		assert.equal(filterRows(rows, columns, { hidden: 'yes' }).length, 1);
+		assert.equal(filterRows(rows, columns, { hidden: 'no' }).length, 2);
+		assert.equal(filterRows(rows, columns, { hidden: 'maybe' }).length, 3);
 		assert.equal(filterRows(rows, columns.slice(0, 2), { balance: 'x' }).length, 3);
 	});
 });
@@ -198,7 +200,7 @@ describe('hierarchy paint keys', () => {
 		assert.equal(rowHasParent({}, 'parentNumber'), false);
 	});
 
-	it('quick filter still matches the raw name without the child mark', () => {
+	it('header filter still matches the raw name without the child mark', () => {
 		const rows = [
 			{ number: '1700', name: 'BUILDING ASSETS', parentNumber: null },
 			{ number: '1730', name: 'Building Improvements', parentNumber: '1700' }

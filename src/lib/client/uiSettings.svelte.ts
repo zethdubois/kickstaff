@@ -5,8 +5,8 @@ import {
 } from "$lib/kickagent/listPrefs";
 
 export const UI_SETTINGS_STORAGE_KEY = "kickstaff.uiSettings";
-/** v7: `listPrefs.activeViewId` and `listPrefs.chipFilters`. v6 added `activeNamespace`. */
-export const UI_SETTINGS_VERSION = 7;
+/** v9: `listPrefs.columnBarFilters`. v8 added `displayToggles`. v6 added `activeNamespace`. */
+export const UI_SETTINGS_VERSION = 9;
 
 export type UISettings = {
   version: number;
@@ -16,7 +16,7 @@ export type UISettings = {
    * Bare names resolve under `<namespace>:` when set.
    */
   activeNamespace: string;
-  /** List sort / quick filters / include-flags / active view id, keyed by manifest resource name (e.g. `gl`). */
+  /** List sort / header filters / include-flags / active view / display toggles, keyed by manifest resource name (e.g. `gl`). */
   listPrefs: Record<string, ListPrefs>;
 };
 
@@ -55,7 +55,7 @@ function normalizeAllListPrefs(raw: unknown): Record<string, ListPrefs> {
   return out;
 }
 
-/** Current version as-is; v4–v6 upgraded in place; anything else → null. */
+/** Current version as-is; v4–v7 upgraded in place (v7 chip tri-state is dropped); anything else → null. */
 function readStored(value: unknown): UISettings | null {
   if (!value || typeof value !== "object") return null;
   const o = value as Record<string, unknown>;
@@ -64,6 +64,8 @@ function readStored(value: unknown): UISettings | null {
   }
   if (
     o.version !== UI_SETTINGS_VERSION &&
+    o.version !== 8 &&
+    o.version !== 7 &&
     o.version !== 6 &&
     o.version !== 5 &&
     o.version !== 4

@@ -1,0 +1,16 @@
+---
+description: Do not use the Cursor IDE built-in browser unless the current request explicitly permits it
+alwaysApply: true
+---
+
+# No IDE browser unless the current request permits it
+
+Agents must not open, navigate, snapshot, click, or take screenshots with the Cursor IDE built-in browser tab (cursor-ide-browser) unless the caller's current request explicitly permits browser use for that task. A prior conversation, a general habit, or a standing "verify the UI" instruction is not permission. Only an explicit ask in the current request overrides the block. When the request does not permit it, use HTTP fetch, curl, or WebFetch for web content.
+
+That tab is the `cursor-ide-browser` tools: `browser_navigate`, `browser_snapshot`, `browser_take_screenshot`, `browser_lock`, `browser_click`, and the rest of that namespace.
+
+```text
+Not permission: an earlier turn used the IDE browser, or a standing note says "verify the UI".
+Permission: this request says "use the IDE browser" or "open the Cursor browser tab for this task".
+When blocked: curl, HTTP fetch, or WebFetch the URL. Do not call browser_navigate or browser_take_screenshot.
+```

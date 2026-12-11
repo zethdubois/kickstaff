@@ -14,7 +14,7 @@ Opens the saved-list-view panel on a list-detail page. It sits at the far right 
 
 ## Behavior
 
-The accessible name is “Saved list views”. The icon is decorative.
+The accessible name defaults to “Saved list views”. `label` and `controlsId` override that for another gear that uses the same button. The icon is decorative.
 
 ## Related
 

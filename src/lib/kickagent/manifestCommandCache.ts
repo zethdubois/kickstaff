@@ -3,9 +3,10 @@
 import type { CommandPresentationFieldType } from './contracts';
 
 /**
- * What a command is for (manifest `role`). A structural command is a toolbar
- * button only when it also has `params` and its name starts with the resource
- * key. `shortcut` effects are already expressed by a `write` command's fields.
+ * What a command is for (manifest `role`). A structural command is a left-side
+ * toolbar button when its name starts with the resource key and it publishes
+ * `params` (including a `file` param). `shortcut` effects are already expressed
+ * by a `write` command's fields.
  */
 export type ManifestCommandRole = 'query' | 'write' | 'structural' | 'shortcut';
 
@@ -16,12 +17,12 @@ export const MANIFEST_COMMAND_ROLES: readonly ManifestCommandRole[] = [
 	'shortcut'
 ];
 
-/** One input on a structural command (`commands[].params`). */
+/** One input on a structural command (`commands[].params`). `file` is a browser file, not a typed path. */
 export type ManifestCommandParam = {
 	name: string;
 	label: string;
 	flag: string;
-	type: CommandPresentationFieldType;
+	type: CommandPresentationFieldType | 'file';
 	required: boolean;
 	options?: string[];
 	clearValue?: string;
@@ -38,7 +39,7 @@ export type CachedManifestCommand = {
 	role?: ManifestCommandRole;
 	/** Set when `role` is `shortcut`: the `write` command that already expresses the effect. */
 	sugarFor?: string;
-	/** Blank-form fields. Absent or empty → no toolbar button. */
+	/** Blank-form fields. A `file` param is collected in the browser. Absent or empty → not a toolbar button. */
 	params?: ManifestCommandParam[];
 };
 
@@ -52,7 +53,8 @@ const PARAM_TYPES = new Set<string>([
 	'uuid',
 	'json',
 	'money-dollars',
-	'percent-bps'
+	'percent-bps',
+	'file'
 ]);
 
 function trimmed(value: unknown): string {
@@ -78,7 +80,7 @@ function parseParams(raw: unknown): ManifestCommandParam[] {
 			name,
 			label,
 			flag,
-			type: type as CommandPresentationFieldType,
+			type: type as ManifestCommandParam['type'],
 			required: row.required === true,
 			...(options.length > 0 ? { options } : {}),
 			...(clearValue !== undefined ? { clearValue } : {})
@@ -143,9 +145,11 @@ export function getManifestCommandDefaults(shortName: string): CachedManifestCom
 }
 
 /**
- * Toolbar commands for one resource page.
- * v1 discovery: `structural`, non-empty `params`, name starts with `<resource>-`.
+ * Left-side toolbar commands for one resource page.
+ * Discovery: `role: structural`, name starts with `<resource>-`, and `params` is non-empty.
+ * A `file` param counts. Empty params are not a bare invoke.
  * That prefix rule is temporary. It is not a resource pointer.
+ * The list command is not included; the page puts that query on the right.
  */
 export function structuralActionsForResource(
 	commands: readonly CachedManifestCommand[],

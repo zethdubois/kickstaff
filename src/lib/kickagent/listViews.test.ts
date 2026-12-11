@@ -3,18 +3,21 @@ import { describe, it } from 'node:test';
 import type { ManifestListFilter, ManifestResourceColumn } from './manifestResourceCache.ts';
 import { visibleColumns } from './listTable.ts';
 import {
-	booleanChipsForView,
+	columnBarFiltersForView,
+	columnBarChecked,
 	columnsForView,
-	filterRowsByChips,
 	filterValuesWithPresence,
-	headerQuickFilterKeys,
+	headerFilterControl,
 	normalizeListViewWrite,
-	presenceFromFilterValues
+	presenceDisplayLabel,
+	presenceFromFilterValues,
+	viewEditorColumns
 } from './listViews.ts';
 
 const columns: ManifestResourceColumn[] = [
 	{ key: 'number', label: 'Number', type: 'string' },
 	{ key: 'name', label: 'Name', type: 'string' },
+	{ key: 'accountType', label: 'Type', type: 'string' },
 	{ key: 'includeOnCashFlow', label: 'Cash flow', type: 'boolean' },
 	{ key: 'hidden', label: 'Hidden', type: 'boolean' },
 	{ key: 'retired', label: 'Retired', type: 'boolean' },
@@ -23,139 +26,136 @@ const columns: ManifestResourceColumn[] = [
 ];
 
 const filters: ManifestListFilter[] = [
-	{ key: 'type', flag: '--type', type: 'string', match: 'exact', label: 'Type' },
+	{ key: 'accountType', flag: '--type', type: 'string', match: 'exact', label: 'Type' },
 	{ key: 'includeHidden', flag: '--hidden', type: 'boolean', match: 'presence', label: 'Include hidden' },
 	{ key: 'includeRetired', flag: '--retired', type: 'boolean', match: 'presence', label: 'Include retired' }
 ];
 
 const hideParent = { hideKeys: ['parentNumber'] };
+const parentOffOnAll = { hiddenOnAll: ['parentNumber'] };
+
+describe('presenceDisplayLabel', () => {
+	it('strips a leading Include and capitalizes the remainder', () => {
+		assert.equal(presenceDisplayLabel('Include hidden'), 'Hidden');
+		assert.equal(presenceDisplayLabel('Include retired'), 'Retired');
+		assert.equal(presenceDisplayLabel('  include  retired '), 'Retired');
+		assert.equal(presenceDisplayLabel('Type'), 'Type');
+		assert.equal(presenceDisplayLabel('Hidden'), 'Hidden');
+	});
+});
 
 describe('columnsForView', () => {
-	it('All matches the columns the table shows today', () => {
+	it('All shows every column the table can show, and a header filter does not hide one', () => {
 		assert.deepEqual(
-			columnsForView(columns, filters, {}, null, hideParent).map((column) => column.key),
+			columnsForView(columns, filters, {}, null, parentOffOnAll).map((column) => column.key),
 			visibleColumns(columns, filters, {}, hideParent).map((column) => column.key)
 		);
 		assert.deepEqual(
-			columnsForView(columns, filters, { includeHidden: true }, null, hideParent).map(
+			columnsForView(columns, filters, { includeHidden: true }, null, parentOffOnAll).map(
 				(column) => column.key
 			),
-			['number', 'name', 'includeOnCashFlow', 'hidden']
+			['number', 'name', 'accountType', 'includeOnCashFlow', 'hidden']
 		);
 	});
 
-	it('intersects view keys, drops unknown keys, and keeps manifest order', () => {
+	it('a visible set drops unknown keys, keeps manifest order, and can show the parent column', () => {
 		assert.deepEqual(
 			columnsForView(
 				columns,
 				filters,
 				{ includeHidden: true },
-				['includeOnCashFlow', 'missing', 'number', 'hidden'],
-				hideParent
+				['includeOnCashFlow', 'missing', 'number', 'hidden']
 			).map((column) => column.key),
-			['number', 'includeOnCashFlow', 'hidden']
+			['number', 'accountType', 'includeOnCashFlow', 'hidden']
+		);
+		assert.deepEqual(
+			columnsForView(columns, filters, {}, ['name', 'hidden', 'parentNumber', 'retired']).map(
+				(column) => column.key
+			),
+			['name', 'accountType', 'parentNumber']
 		);
 	});
 
-	it('still hides gated columns and the hierarchy parent column', () => {
+	it('Visibility is the only display switch, so a column-filter-bar member stays off when not listed', () => {
 		assert.deepEqual(
-			columnsForView(
-				columns,
-				filters,
-				{},
-				['name', 'hidden', 'parentNumber', 'retired'],
-				hideParent
-			).map((column) => column.key),
-			['name']
+			columnsForView(columns, filters, {}, ['name', 'number']).map((column) => column.key),
+			['number', 'name', 'accountType']
+		);
+		assert.deepEqual(
+			columnsForView(columns, filters, {}, ['name']).map((column) => column.key),
+			['name', 'accountType']
+		);
+		assert.equal(
+			columnsForView(columns, filters, {}, null, parentOffOnAll)
+				.map((column) => column.key)
+				.includes('parentNumber'),
+			false
+		);
+		assert.deepEqual(
+			columnsForView(columns, filters, {}, ['name', 'parentNumber']).map((column) => column.key),
+			['name', 'accountType', 'parentNumber']
+		);
+	});
+
+	it('server-filter columns stay on the list and off the gear', () => {
+		assert.deepEqual(
+			viewEditorColumns(columns, filters).map((column) => column.key),
+			['number', 'name', 'includeOnCashFlow', 'parentNumber']
+		);
+		assert.deepEqual(
+			columnsForView(columns, filters, { includeHidden: true, includeRetired: true }, ['name']).map(
+				(column) => column.key
+			),
+			['name', 'accountType', 'hidden', 'retired', 'retiredAt']
 		);
 	});
 });
 
-describe('quick filter selection', () => {
-	const painted = columnsForView(columns, filters, { includeHidden: true, includeRetired: true }, [
-		'name',
-		'includeOnCashFlow',
-		'hidden',
-		'retiredAt'
-	]);
+describe('header widgets', () => {
+	it('every column gets a widget by type, with no opt-in', () => {
+		const name = columns.find((column) => column.key === 'name');
+		const cash = columns.find((column) => column.key === 'includeOnCashFlow');
+		const hidden = columns.find((column) => column.key === 'hidden');
+		const when = columns.find((column) => column.key === 'retiredAt');
+		assert.ok(name && cash && hidden && when);
+		assert.equal(headerFilterControl(name), 'text');
+		assert.equal(headerFilterControl(cash), 'boolean');
+		assert.equal(headerFilterControl(hidden), 'boolean');
+		assert.equal(headerFilterControl(when), 'text');
+	});
+});
 
-	it('All puts a header box on every non-boolean column and adds no chips', () => {
-		assert.deepEqual(
-			headerQuickFilterKeys(columnsForView(columns, filters, {}, null, hideParent), null),
-			['number', 'name']
-		);
-		assert.deepEqual(booleanChipsForView(columns, filters, {}, null, null), []);
+describe('column filter bar', () => {
+	it('All and an empty membership put nothing on the bar', () => {
+		assert.deepEqual(columnBarFiltersForView(columns, filters, null), []);
+		assert.deepEqual(columnBarFiltersForView(columns, filters, []), []);
 	});
 
-	it('a saved view limits header boxes and boolean chips to opted-in columns', () => {
-		assert.deepEqual(headerQuickFilterKeys(painted, ['name', 'includeOnCashFlow', 'hidden']), [
-			'name'
+	it('a display toggle shows or hides a bar column and leaves server filters alone', () => {
+		const hidden = columnsForView(columns, filters, {}, null, {
+			displayToggles: { includeOnCashFlow: false, accountType: false }
+		}).map((column) => column.key);
+		assert.equal(hidden.includes('includeOnCashFlow'), false);
+		assert.equal(hidden.includes('accountType'), true);
+		assert.equal(
+			columnBarChecked('includeOnCashFlow', null, [], { includeOnCashFlow: false }),
+			false
+		);
+		assert.equal(columnBarChecked('number', null, [], {}), true);
+	});
+
+	it('lists opted-in columns in manifest order and skips server-filter columns', () => {
+		const bar = columnBarFiltersForView(columns, filters, [
+			'includeOnCashFlow',
+			'number',
+			'hidden',
+			'accountType',
+			'missing'
 		]);
 		assert.deepEqual(
-			booleanChipsForView(
-				columns,
-				filters,
-				{ includeHidden: true },
-				['name', 'includeOnCashFlow', 'hidden', 'retired'],
-				['includeOnCashFlow', 'hidden', 'name']
-			).map((chip) => chip.key),
-			['includeOnCashFlow', 'hidden']
+			bar.map((item) => item.key),
+			['number', 'includeOnCashFlow']
 		);
-	});
-
-	it('disables Hidden and Retired chips while their include filters are off', () => {
-		const chips = booleanChipsForView(
-			columns,
-			filters,
-			{},
-			['hidden', 'retired', 'includeOnCashFlow'],
-			['hidden', 'retired', 'includeOnCashFlow']
-		);
-		const hidden = chips.find((chip) => chip.key === 'hidden');
-		const retired = chips.find((chip) => chip.key === 'retired');
-		const cash = chips.find((chip) => chip.key === 'includeOnCashFlow');
-		assert.equal(hidden?.disabled, true);
-		assert.equal(hidden?.disabledTitle, 'Include hidden is off, so those rows are not in the list');
-		assert.equal(retired?.disabled, true);
-		assert.equal(retired?.disabledTitle, 'Include retired is off, so those rows are not in the list');
-		assert.equal(cash?.disabled, false);
-		assert.equal(cash?.disabledTitle, null);
-
-		const enabled = booleanChipsForView(
-			columns,
-			filters,
-			{ includeHidden: true, includeRetired: true },
-			['hidden', 'retired'],
-			['hidden', 'retired']
-		);
-		assert.equal(enabled.every((chip) => !chip.disabled), true);
-	});
-});
-
-describe('filterRowsByChips', () => {
-	const rows = [
-		{ name: 'A', includeOnCashFlow: true, hidden: false },
-		{ name: 'B', includeOnCashFlow: false, hidden: true },
-		{ name: 'C', includeOnCashFlow: true, hidden: null }
-	];
-
-	it('filters loaded rows yes/no and ignores any and disabled chips', () => {
-		const chips = [
-			{ key: 'includeOnCashFlow', disabled: false },
-			{ key: 'hidden', disabled: true }
-		];
-		assert.deepEqual(
-			filterRowsByChips(rows, chips, { includeOnCashFlow: 'yes', hidden: 'yes' }).map(
-				(row) => row.name
-			),
-			['A', 'C']
-		);
-		assert.deepEqual(
-			filterRowsByChips(rows, chips, { includeOnCashFlow: 'no' }).map((row) => row.name),
-			['B']
-		);
-		assert.equal(filterRowsByChips(rows, chips, { includeOnCashFlow: 'any' }).length, 3);
-		assert.equal(filterRowsByChips(rows, [], { includeOnCashFlow: 'yes' }).length, 3);
 	});
 });
 
@@ -177,43 +177,52 @@ describe('presence memory', () => {
 });
 
 describe('normalizeListViewWrite', () => {
-	it('keeps a named column subset and drops duplicate keys', () => {
+	it('keeps visibility keys and column-filter keys independently and drops duplicates', () => {
 		const result = normalizeListViewWrite({
 			resource: 'gl',
 			name: '  Cash  ',
 			columnKeys: ['number', 'number', 'includeOnCashFlow'],
-			quickFilterKeys: ['includeOnCashFlow'],
-			presence: { includeHidden: false, includeRetired: true }
+			columnFilterKeys: ['name', 'name'],
+			presence: { includeHidden: false, includeRetired: true },
+			isPublic: true
 		});
 		assert.equal(result.ok, true);
 		if (!result.ok) return;
 		assert.equal(result.value.name, 'Cash');
 		assert.deepEqual(result.value.columnKeys, ['number', 'includeOnCashFlow']);
+		assert.deepEqual(result.value.columnFilterKeys, ['name']);
 		assert.deepEqual(result.value.presence, { includeRetired: true });
+		assert.equal(result.value.isPublic, true);
 	});
 
-	it('rejects All, empty columns, and quick filters outside the view', () => {
-		const all = normalizeListViewWrite({
-			resource: 'gl',
-			name: 'All',
-			columnKeys: ['name'],
-			quickFilterKeys: []
-		});
-		assert.equal(all.ok, false);
+	it('allows an empty visible set and rejects the built-in All name', () => {
 		const empty = normalizeListViewWrite({
 			resource: 'gl',
 			name: 'X',
 			columnKeys: [],
-			quickFilterKeys: []
+			columnFilterKeys: ['includeOnCashFlow'],
+			isPublic: false
 		});
-		assert.equal(empty.ok, false);
-		const outside = normalizeListViewWrite({
+		assert.equal(empty.ok, true);
+		if (empty.ok) {
+			assert.deepEqual(empty.value.columnFilterKeys, ['includeOnCashFlow']);
+			assert.equal(empty.value.isPublic, false);
+		}
+		const all = normalizeListViewWrite({
+			resource: 'gl',
+			name: 'All',
+			columnKeys: ['name'],
+			columnFilterKeys: [],
+			isPublic: false
+		});
+		assert.equal(all.ok, false);
+		if (!all.ok) assert.match(all.message, /All/);
+		const missingPublic = normalizeListViewWrite({
 			resource: 'gl',
 			name: 'X',
 			columnKeys: ['name'],
-			quickFilterKeys: ['hidden']
+			columnFilterKeys: []
 		});
-		assert.equal(outside.ok, false);
-		if (!outside.ok) assert.match(outside.message, /Quick filters/);
+		assert.equal(missingPublic.ok, false);
 	});
 });

@@ -278,8 +278,9 @@ export const klioPlans = pgTable(
 );
 
 /**
- * Saved list-detail views for one signed-in user and resource.
- * `isPublic` is reserved and stored false; this slice does not list other users' rows.
+ * Saved list-detail views for a resource.
+ * A row is visible to its owner, and to every signed-in user when `isPublic` is true.
+ * Private rows of other users are not listed. Sort stays in browser prefs, not on this row.
  */
 export const listViews = pgTable(
 	'list_views',
@@ -290,8 +291,10 @@ export const listViews = pgTable(
 			.references(() => users.id, { onDelete: 'cascade' }),
 		resourceKey: text('resource_key').notNull(),
 		name: text('name').notNull(),
+		/** Visibility on. A missing key is hidden. */
 		columnKeys: jsonb('column_keys').$type<string[]>().notNull(),
-		quickFilterKeys: jsonb('quick_filter_keys').$type<string[]>().notNull(),
+		/** Columns that appear on the bar as show/hide checkboxes. */
+		columnFilterKeys: jsonb('column_filter_keys').$type<string[]>().notNull().default([]),
 		/** Checked presence filters (`includeHidden`, …). Unchecked keys are omitted. */
 		presence: jsonb('presence').$type<Record<string, boolean>>().notNull().default({}),
 		isPublic: boolean('is_public').notNull().default(false),
@@ -308,6 +311,34 @@ export const listViews = pgTable(
 	})
 );
 
+/**
+ * Shared show/hide for the action row on a list-detail page.
+ * One row per resource. Not tied to a user. Not a saved list view.
+ */
+export const globalActionConfigs = pgTable(
+	'global_action_configs',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		resourceKey: text('resource_key').notNull(),
+		/** Command names hidden on the action row. Missing names stay visible. */
+		hiddenCommands: jsonb('hidden_commands').$type<string[]>().notNull().default([]),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+	},
+	(t) => ({
+		resourceKey: uniqueIndex('global_action_configs_resource_key').on(t.resourceKey)
+	})
+);
+
+/** One shared row for app-wide ops chrome. Not per user and not per resource. */
+export const GLOBAL_APP_SETTINGS_ID = 'app';
+
+export const globalAppSettings = pgTable('global_app_settings', {
+	id: text('id').primaryKey().default(GLOBAL_APP_SETTINGS_ID),
+	/** When false, ops list pages hide every view-setting gear. Default on. */
+	showViewGears: boolean('show_view_gears').notNull().default(true),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+});
+
 export type User = typeof users.$inferSelect;
 export type RentalLandingLink = typeof rentalLandingLinks.$inferSelect;
 export type DashboardLink = typeof dashboardLinks.$inferSelect;
@@ -318,3 +349,5 @@ export type KlioConversation = typeof klioConversations.$inferSelect;
 export type KlioLineRow = typeof klioLines.$inferSelect;
 export type KlioPlanRow = typeof klioPlans.$inferSelect;
 export type ListViewRow = typeof listViews.$inferSelect;
+export type GlobalActionConfigRow = typeof globalActionConfigs.$inferSelect;
+export type GlobalAppSettingsRow = typeof globalAppSettings.$inferSelect;

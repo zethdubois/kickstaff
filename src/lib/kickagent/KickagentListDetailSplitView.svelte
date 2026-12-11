@@ -26,11 +26,7 @@
     rowHasParent,
     sortRows,
   } from "./listTable";
-  import {
-    filterRowsByChips,
-    headerQuickFilterKeys,
-    type ChipTriState,
-  } from "./listViews";
+  import { headerFilterControl } from "./listViews";
   import type { ManifestListDetailResource } from "./manifestResourceCache";
   import type { ResourceTableModel } from "./outcomeToTableModel";
   import { runManifestCommand } from "./runManifestCommand";
@@ -48,18 +44,9 @@
     onRecordUpdated?: (record: Record<string, unknown>) => void;
     /** Sort override; `null` = default (first column ascending). */
     sort?: ListSort | null;
-    /** Quick substring filter per column key. */
+    /** Header-widget text per visible column. Ephemeral, not the saved view. */
     columnFilters?: Record<string, string>;
-    /**
-     * Saved-view quick filters. `null` is All: a header box on every non-boolean column.
-     * An array limits header boxes to those keys (booleans use chips instead).
-     */
-    quickFilterKeys?: readonly string[] | null;
-    /** Boolean chips for the active view. Disabled chips do not narrow rows. */
-    chips?: readonly { key: string; disabled?: boolean }[];
-    /** Chip tri-state. Absent keys are any. */
-    chipFilters?: Record<string, Exclude<ChipTriState, "any">>;
-    /** Rows left after quick filters (for "x of y shown"). */
+    /** Rows left after header widgets (for "x of y shown"). */
     visibleCount?: number;
     /**
      * A record just returned by a structural command. Open it from these
@@ -78,27 +65,13 @@
     onRecordUpdated,
     sort = $bindable(null),
     columnFilters = $bindable({}),
-    quickFilterKeys = null,
-    chips = [],
-    chipFilters = {},
     visibleCount = $bindable(0),
     revealRecord = null,
   }: Props = $props();
 
   const activeSort = $derived(effectiveSort(model.columns, sort));
-  const headerFilterKeySet = $derived(
-    new Set(headerQuickFilterKeys(model.columns, quickFilterKeys)),
-  );
   const displayRows = $derived(
-    sortRows(
-      filterRowsByChips(
-        filterRows(model.rows, model.columns, columnFilters),
-        chips,
-        chipFilters,
-      ),
-      model.columns,
-      activeSort,
-    ),
+    sortRows(filterRows(model.rows, model.columns, columnFilters), model.columns, activeSort),
   );
 
   /**
@@ -496,6 +469,7 @@
             {#each model.columns as column (column.key)}
               {@const dir =
                 activeSort?.key === column.key ? activeSort.dir : null}
+              {@const control = headerFilterControl(column)}
               <th
                 class:thBool={column.type === "boolean"}
                 aria-sort={dir === "asc"
@@ -505,7 +479,7 @@
                     : "none"}
               >
                 <div class="thInner">
-                  {#if headerFilterKeySet.has(column.key)}
+                  {#if control === "text"}
                     <input
                       class="colFilter"
                       type="text"
@@ -517,8 +491,17 @@
                         setColumnFilter(column.key, event.currentTarget.value)}
                     />
                   {:else}
-                    <span class="colFilter colFilter--none" aria-hidden="true"
-                    ></span>
+                    <select
+                      class="colFilter"
+                      aria-label={`Filter ${column.label}`}
+                      value={columnFilters[column.key] ?? ""}
+                      onchange={(event) =>
+                        setColumnFilter(column.key, event.currentTarget.value)}
+                    >
+                      <option value="">Any</option>
+                      <option value="yes">Yes</option>
+                      <option value="no">No</option>
+                    </select>
                   {/if}
                   <button
                     type="button"

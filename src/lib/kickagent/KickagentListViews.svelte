@@ -4,24 +4,15 @@
   @faq: docs/guides/KickagentListViews.md
 -->
 <script lang="ts">
-  import { columnGate } from "./listTable";
-  import {
-    columnsForView,
-    viewEditorColumns,
-    type BooleanChipModel,
-    type ChipTriState,
-    type ListViewDraft,
-    type ListViewRecord,
-  } from "./listViews";
-  import type { ListFilterValues } from "./listDetailForm";
+  import { viewEditorColumns, type ListViewDraft, type ListViewRecord } from "./listViews";
   import type { ManifestListFilter, ManifestResourceColumn } from "./manifestResourceCache";
 
   type Props = {
     open: boolean;
     columns: ManifestResourceColumn[];
     filters: ManifestListFilter[];
-    filterValues: ListFilterValues;
-    hideKeys?: string[];
+    /** Visibility stays off on All. The hierarchy parent stays hidden until a view checks it. */
+    hiddenOnAll?: string[];
     views: ListViewRecord[];
     viewsReady: boolean;
     viewsError?: string | null;
@@ -29,8 +20,6 @@
     activeViewId: string | null;
     /** Null means the built-in All view is applied. */
     appliedColumnKeys: string[] | null;
-    chips: BooleanChipModel[];
-    chipFilters: Record<string, "yes" | "no">;
     busy?: boolean;
     error?: string | null;
     onSelectAll: () => void;
@@ -38,7 +27,6 @@
     onSave: (draft: ListViewDraft, editingId: string | null) => void;
     onUse: (draft: ListViewDraft, editingId: string | null) => void;
     onDelete: (id: string) => void;
-    onChip: (key: string, state: ChipTriState) => void;
     onClose: () => void;
   };
 
@@ -46,15 +34,12 @@
     open,
     columns,
     filters,
-    filterValues,
-    hideKeys = [],
+    hiddenOnAll = [],
     views,
     viewsReady,
     viewsError = null,
     activeViewId,
     appliedColumnKeys,
-    chips,
-    chipFilters,
     busy = false,
     error = null,
     onSelectAll,
@@ -62,58 +47,57 @@
     onSave,
     onUse,
     onDelete,
-    onChip,
     onClose,
   }: Props = $props();
 
-  const choosable = $derived(viewEditorColumns(columns, hideKeys));
+  const choosable = $derived(viewEditorColumns(columns, filters));
+  const allVisibleKeys = $derived(
+    choosable
+      .filter((column) => !hiddenOnAll.includes(column.key))
+      .map((column) => column.key),
+  );
+  const columnFilterHint =
+    "Puts a checkbox for this column on the bar. Checked shows the column; unchecked hides it, the same as Visibility.";
+  const visibilityHint = "Checked shows this column.";
+  const publicHint = "Other signed-in users can select this view. Only you can change it.";
   const allActive = $derived(appliedColumnKeys === null);
 
   let draftName = $state("");
   let draftColumns = $state<string[]>([]);
-  let draftQuick = $state<string[]>([]);
+  let draftColumnFilters = $state<string[]>([]);
+  let draftPublic = $state(false);
   let editingId = $state<string | null>(null);
   let syncToken = $state<string | null>(null);
 
-  const canWrite = $derived(draftName.trim() !== "" && draftColumns.length > 0 && !busy);
-
-  function chipState(key: string): ChipTriState {
-    return chipFilters[key] ?? "any";
-  }
+  const editingView = $derived(
+    editingId ? views.find((view) => view.id === editingId) : undefined,
+  );
+  const readOnly = $derived(editingView != null && !editingView.owned);
+  const canWrite = $derived(draftName.trim() !== "" && !busy && !readOnly);
 
   function draft(): ListViewDraft {
-    const shown = new Set(draftColumns);
     return {
       name: draftName.trim(),
       columnKeys: [...draftColumns],
-      quickFilterKeys: draftQuick.filter((key) => shown.has(key)),
+      columnFilterKeys: [...draftColumnFilters],
+      isPublic: draftPublic,
     };
   }
 
-  function toggleShow(key: string, checked: boolean) {
-    if (checked) {
-      if (!draftColumns.includes(key)) draftColumns = [...draftColumns, key];
-      return;
-    }
-    draftColumns = draftColumns.filter((item) => item !== key);
-    draftQuick = draftQuick.filter((item) => item !== key);
+  function toggleKey(list: string[], key: string, checked: boolean): string[] {
+    if (checked) return list.includes(key) ? list : [...list, key];
+    return list.filter((item) => item !== key);
   }
 
-  function toggleQuick(key: string, checked: boolean) {
-    if (!draftColumns.includes(key)) return;
-    if (checked) {
-      if (!draftQuick.includes(key)) draftQuick = [...draftQuick, key];
-      return;
-    }
-    draftQuick = draftQuick.filter((item) => item !== key);
-  }
-
-  function gateTitle(column: ManifestResourceColumn): string | undefined {
-    const gate = columnGate(column, filters);
-    if (!gate) return undefined;
-    const filter = filters.find((item) => item.key === gate);
-    const label = filter?.label?.trim();
-    return label ? `Shows while ${label} is checked` : undefined;
+  /** All is not a stored id, so returning to it must refill the form here. */
+  function chooseAll() {
+    editingId = null;
+    draftName = "";
+    draftColumns = [...allVisibleKeys];
+    draftColumnFilters = [];
+    draftPublic = false;
+    syncToken = "";
+    onSelectAll();
   }
 
   $effect(() => {
@@ -131,15 +115,15 @@
       editingId = view.id;
       draftName = view.name;
       draftColumns = view.columnKeys.filter((key) => known.has(key));
-      const shown = new Set(draftColumns);
-      draftQuick = view.quickFilterKeys.filter((key) => shown.has(key));
+      draftColumnFilters = view.columnFilterKeys.filter((key) => known.has(key));
+      draftPublic = view.isPublic;
       return;
     }
-    const painted = columnsForView(columns, filters, filterValues, null, { hideKeys });
     editingId = null;
     draftName = "";
-    draftColumns = painted.map((column) => column.key);
-    draftQuick = painted.filter((column) => column.type !== "boolean").map((column) => column.key);
+    draftColumns = [...allVisibleKeys];
+    draftColumnFilters = [];
+    draftPublic = false;
   });
 </script>
 
@@ -159,7 +143,7 @@
       type="button"
       class="link"
       aria-current={allActive ? "true" : undefined}
-      onclick={onSelectAll}>All</button
+      onclick={chooseAll}>All</button
     >
     {#each views as view (view.id)}
       <button
@@ -181,92 +165,91 @@
         if (canWrite) onSave(draft(), editingId);
       }}
     >
-      <label class="name">
-        <span class="nameLabel">View name</span>
-        <input bind:value={draftName} maxlength="80" autocomplete="off" disabled={busy} />
-      </label>
-      <p class="help">
-        Boolean quick filters are chips under this list (any, yes, or no) and only narrow rows
-        already loaded. Other columns keep a filter box in the header. The include checkboxes in
-        the filter row stay there. Save remembers which of them are checked.
-      </p>
-      <div class="cols" role="group" aria-label="Columns">
-        <div class="col col--head" aria-hidden="true">
-          <span>Column</span>
-          <span>Quick filter</span>
-        </div>
-        {#each choosable as column (column.key)}
-          <div class="col">
-            <label class="check" title={gateTitle(column)}>
-              <input
-                type="checkbox"
-                checked={draftColumns.includes(column.key)}
-                disabled={busy}
-                onchange={(event) => toggleShow(column.key, event.currentTarget.checked)}
-              />
-              <span>{column.label}</span>
-            </label>
-            <label class="check quick">
-              <input
-                type="checkbox"
-                aria-label={`Quick filter ${column.label}`}
-                checked={draftQuick.includes(column.key)}
-                disabled={busy || !draftColumns.includes(column.key)}
-                onchange={(event) => toggleQuick(column.key, event.currentTarget.checked)}
-              />
-              <span>Quick filter</span>
-            </label>
-          </div>
-        {/each}
+      <div class="nameRow">
+        <label class="name">
+          <span class="nameLabel">View name</span>
+          <input
+            bind:value={draftName}
+            maxlength="80"
+            autocomplete="off"
+            disabled={busy || readOnly}
+          />
+        </label>
+        <label class="public" title={publicHint}>
+          <input type="checkbox" bind:checked={draftPublic} disabled={busy || readOnly} />
+          <span>Public</span>
+        </label>
       </div>
+      <table class="cols">
+        <thead>
+          <tr>
+            <th scope="col">Column</th>
+            <th scope="col" title={columnFilterHint}>Column filter</th>
+            <th scope="col" title={visibilityHint}>Visibility</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each choosable as column (column.key)}
+            <tr>
+              <th scope="row">{column.label}</th>
+              <td>
+                <input
+                  type="checkbox"
+                  title={columnFilterHint}
+                  aria-label={`Column filter ${column.label}`}
+                  checked={draftColumnFilters.includes(column.key)}
+                  disabled={busy || readOnly}
+                  onchange={(event) =>
+                    (draftColumnFilters = toggleKey(
+                      draftColumnFilters,
+                      column.key,
+                      event.currentTarget.checked,
+                    ))}
+                />
+              </td>
+              <td>
+                <input
+                  type="checkbox"
+                  title={visibilityHint}
+                  aria-label={`Visibility ${column.label}`}
+                  checked={draftColumns.includes(column.key)}
+                  disabled={busy || readOnly}
+                  onchange={(event) =>
+                    (draftColumns = toggleKey(
+                      draftColumns,
+                      column.key,
+                      event.currentTarget.checked,
+                    ))}
+                />
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
       {#if error}
         <p class="viewsError" role="alert">{error}</p>
       {/if}
       <div class="editorActions">
-        <button type="submit" class="primary" disabled={!canWrite}>
+        <button
+          type="submit"
+          class="primary"
+          disabled={!canWrite}
+          title={readOnly ? "Only the owner can change this view" : undefined}
+        >
           {busy ? "Saving…" : "Save"}
         </button>
-        <button
-          type="button"
-          disabled={busy || draftColumns.length === 0}
-          onclick={() => onUse(draft(), editingId)}>Use</button
-        >
+        <button type="button" disabled={busy} onclick={() => onUse(draft(), editingId)}>Use</button>
         <button
           type="button"
           class="danger"
-          disabled={busy || !editingId}
+          disabled={busy || !editingId || readOnly}
+          title={readOnly ? "Only the owner can delete this view" : undefined}
           onclick={() => {
             if (editingId) onDelete(editingId);
           }}>Delete</button
         >
       </div>
     </form>
-  {/if}
-
-  {#if chips.length > 0}
-    <div class="chips" aria-label="Boolean filters">
-      {#each chips as chip (chip.key)}
-        <div
-          class="chip"
-          class:chip--off={chip.disabled}
-          role="group"
-          aria-label={`${chip.label} filter`}
-        >
-          <span class="chipLabel">{chip.label}</span>
-          {#each [{ state: "any", label: "Any" }, { state: "yes", label: "Yes" }, { state: "no", label: "No" }] as option (option.state)}
-            <button
-              type="button"
-              disabled={chip.disabled}
-              aria-pressed={chipState(chip.key) === option.state}
-              title={chip.disabled ? (chip.disabledTitle ?? undefined) : undefined}
-              onclick={() => onChip(chip.key, option.state as ChipTriState)}
-            >
-              {option.label}
-            </button>
-          {/each}
-        </div>
-      {/each}
-    </div>
   {/if}
 </div>
 
@@ -283,8 +266,7 @@
   }
 
   .link,
-  .editorActions button,
-  .chip button {
+  .editorActions button {
     font: inherit;
     font-size: 0.85rem;
     padding: 0.2rem 0.55rem;
@@ -314,6 +296,13 @@
     background: color-mix(in srgb, currentColor 3%, transparent);
   }
 
+  .nameRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.85rem 1.1rem;
+  }
+
   .name {
     display: flex;
     flex-wrap: wrap;
@@ -321,8 +310,14 @@
     gap: 0.45rem;
   }
 
-  .nameLabel,
-  .col--head {
+  .public {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.9rem;
+  }
+
+  .nameLabel {
     font-size: 0.7rem;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -340,44 +335,40 @@
     color: inherit;
   }
 
-  .help {
-    margin: 0.45rem 0 0.55rem;
-    font-size: 0.82rem;
-    color: color-mix(in srgb, currentColor 70%, transparent);
-    max-width: 42rem;
-  }
-
   .cols {
-    display: flex;
-    flex-direction: column;
-    gap: 0.28rem;
-    max-height: 16rem;
-    overflow: auto;
-    padding-right: 0.2rem;
-  }
-
-  .col {
-    display: grid;
-    grid-template-columns: minmax(8rem, 1fr) auto;
-    gap: 0.5rem 1rem;
-    align-items: center;
-  }
-
-  .col--head {
-    padding-bottom: 0.15rem;
-  }
-
-  .check {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
+    width: 100%;
+    margin-top: 0.65rem;
+    border-collapse: collapse;
     font-size: 0.9rem;
   }
 
-  .quick {
-    justify-self: end;
-    color: color-mix(in srgb, currentColor 75%, transparent);
-    font-size: 0.8rem;
+  .cols th,
+  .cols td {
+    padding: 0.28rem 0.7rem;
+    text-align: left;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+    font-weight: 500;
+  }
+
+  .cols thead th {
+    font-size: 0.7rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: color-mix(in srgb, currentColor 55%, transparent);
+    font-weight: 600;
+  }
+
+  .cols th:nth-child(2),
+  .cols th:nth-child(3),
+  .cols td:nth-child(2),
+  .cols td:nth-child(3) {
+    width: 9.5rem;
+    white-space: nowrap;
+    text-align: center;
+  }
+
+  .cols tbody th {
+    font-weight: 500;
   }
 
   .editorActions {
@@ -397,36 +388,8 @@
   }
 
   .editorActions button:disabled,
-  .chip button:disabled,
   .link:disabled {
     opacity: 0.45;
     cursor: default;
-  }
-
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.45rem 0.75rem;
-    margin-top: 0.45rem;
-  }
-
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-  }
-
-  .chipLabel {
-    font-size: 0.85rem;
-    margin-right: 0.15rem;
-  }
-
-  .chip button[aria-pressed="true"] {
-    font-weight: 700;
-    background: color-mix(in srgb, currentColor 14%, transparent);
-  }
-
-  .chip--off .chipLabel {
-    color: color-mix(in srgb, currentColor 45%, transparent);
   }
 </style>

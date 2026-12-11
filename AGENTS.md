@@ -11,6 +11,18 @@
 
 Entry point for **Cursor agents** and developers working in this repository.
 
+## IDE browser
+
+Agents must not open, navigate, snapshot, click, or take screenshots with the Cursor IDE built-in browser tab (cursor-ide-browser) unless the caller's current request explicitly permits browser use for that task. A prior conversation, a general habit, or a standing "verify the UI" instruction is not permission. Only an explicit ask in the current request overrides the block. When the request does not permit it, use HTTP fetch, curl, or WebFetch for web content.
+
+That tab is the `cursor-ide-browser` tools: `browser_navigate`, `browser_snapshot`, `browser_take_screenshot`, `browser_lock`, `browser_click`, and the rest of that namespace. Same rule, always applied: [`.cursor/rules/no-ide-browser.mdc`](.cursor/rules/no-ide-browser.mdc).
+
+```text
+Not permission: an earlier turn used the IDE browser, or a standing note says "verify the UI".
+Permission: this request says "use the IDE browser" or "open the Cursor browser tab for this task".
+When blocked: curl, HTTP fetch, or WebFetch the URL. Do not call browser_navigate or browser_take_screenshot.
+```
+
 ## Project overview
 
 **Host contract (Kickagent):** [`../kickagent/docs/kickagent/architecture/frontend-guide.md`](../kickagent/docs/kickagent/architecture/frontend-guide.md). Kickstaff is the default frontend. Read that guide before changing how this repo loads Kickagent, passes a database, or runs a command. Do not add a second copy of that contract in this repo.
@@ -42,7 +54,7 @@ Prefer **Runes** in new and edited code: `$props()`, `$state()`, `$derived()`, `
 - Shared client UI preferences live in `src/lib/client/uiSettings.svelte.ts`.
 - Current persisted shape includes:
   - `consoleOpen` (console pane visibility)
-  - `listPrefs` (per list-detail resource: include-flags, column quick filters, sort — see `docs/guides/ops-accounts-ui-map.md`)
+  - `listPrefs` (per list-detail resource: include-flags, header-widget text, column-filter-bar text, sort, active view — see `docs/guides/ops-accounts-ui-map.md`)
   - `activeNamespace` (empty = host; e.g. `kickagent` for **[KA]** palette — enter with `kickagent` / alias `ka`, leave with `:exit`; load with `load kickagent`)
 - Console **command aliases** (`alias` / `alias --remove`; `kickstaff.consoleUi` localStorage) live in `src/lib/client/consoleUi.svelte.ts` — separate key from UI settings; see `[docs/guides/console.md](docs/guides/console.md)`.
   - When adding/removing/changing fields, bump `UI_SETTINGS_VERSION`.

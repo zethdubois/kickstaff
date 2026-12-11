@@ -1,45 +1,46 @@
 /**
  * Saved list views for any list-detail resource.
- * Column paint and boolean chips are pure functions of the manifest plus the
- * view body. The built-in All view is `null` keys — it is not stored.
+ * A view stores two independent lists: columns with Visibility on
+ * (`column_keys` — a listed key is shown), and columns that appear on the bar
+ * as show/hide checkboxes (`column_filter_keys`). Header widgets are not a saved setting.
+ * The built-in All view is `null` keys — it is not stored.
  * View rows live in the product database; this module does not touch storage.
  */
 
 import type { ListFilterValues } from './listDetailForm';
 import type { ManifestListFilter, ManifestResourceColumn } from './manifestResourceCache';
-import { columnGate, isFilterableColumn, visibleColumns } from './listTable';
+import { columnGate, visibleColumns } from './listTable';
 
-export type ChipTriState = 'any' | 'yes' | 'no';
-
-/** Columns and quick filters the gear form edits. Presence is captured on save. */
+/** Visibility and column-filter-bar membership the gear form edits. Presence is captured on save. */
 export type ListViewDraft = {
 	name: string;
+	/** Visibility on. A missing key is hidden. */
 	columnKeys: string[];
-	quickFilterKeys: string[];
+	/** Columns that appear on the bar as show/hide checkboxes. */
+	columnFilterKeys: string[];
+	/** Share with other signed-in users. They can select it; only the owner can change it. */
+	isPublic: boolean;
 };
 
-/** Body written to `list_views`. `isPublic` is always false in this slice. */
+/** Body written to `list_views`. Sort and header-widget text are not part of this body. */
 export type ListViewWrite = {
 	resource: string;
 	name: string;
 	columnKeys: string[];
-	quickFilterKeys: string[];
+	columnFilterKeys: string[];
 	/** Presence checkboxes that were checked. Missing keys mean unchecked. */
 	presence: Record<string, boolean>;
+	isPublic: boolean;
 };
 
 export type ListViewRecord = ListViewWrite & {
 	id: string;
-	isPublic: boolean;
+	/** True when the signed-in user owns the row. */
+	owned: boolean;
 };
 
-export type BooleanChipModel = {
-	key: string;
-	label: string;
-	/** The column's include-gate is off, so matching rows were not loaded. */
-	disabled: boolean;
-	disabledTitle: string | null;
-};
+/** In-table header widget. Text is a substring box. Boolean is yes / any / no. */
+export type HeaderFilterControl = 'text' | 'boolean';
 
 const RESOURCE_RE = /^[a-z][a-z0-9-]{0,63}$/;
 const KEY_RE = /^[A-Za-z][A-Za-z0-9_]{0,79}$/;
@@ -98,16 +99,15 @@ export function normalizeListViewWrite(
 	}
 	const columnKeys = normalizeKeys(body.columnKeys);
 	if (!columnKeys) return { ok: false, message: 'Invalid view.' };
-	if (columnKeys.length === 0) return { ok: false, message: 'Choose at least one column.' };
-	const quickFilterKeys = normalizeKeys(body.quickFilterKeys);
-	if (!quickFilterKeys) return { ok: false, message: 'Invalid view.' };
-	const shown = new Set(columnKeys);
-	if (quickFilterKeys.some((key) => !shown.has(key))) {
-		return { ok: false, message: 'Quick filters must be columns the view shows.' };
-	}
+	const columnFilterKeys = normalizeKeys(body.columnFilterKeys);
+	if (!columnFilterKeys) return { ok: false, message: 'Invalid view.' };
 	const presence = normalizePresence(body.presence);
 	if (!presence) return { ok: false, message: 'Invalid view.' };
-	return { ok: true, value: { resource, name, columnKeys, quickFilterKeys, presence } };
+	if (typeof body.isPublic !== 'boolean') return { ok: false, message: 'Invalid view.' };
+	return {
+		ok: true,
+		value: { resource, name, columnKeys, columnFilterKeys, presence, isPublic: body.isPublic }
+	};
 }
 
 export function isListViewRecord(value: unknown): value is ListViewRecord {
@@ -119,10 +119,12 @@ export function isListViewRecord(value: unknown): value is ListViewRecord {
 		typeof row.resource === 'string' &&
 		typeof row.name === 'string' &&
 		Array.isArray(row.columnKeys) &&
-		Array.isArray(row.quickFilterKeys) &&
+		Array.isArray(row.columnFilterKeys) &&
 		!!row.presence &&
 		typeof row.presence === 'object' &&
-		!Array.isArray(row.presence)
+		!Array.isArray(row.presence) &&
+		typeof row.isPublic === 'boolean' &&
+		typeof row.owned === 'boolean'
 	);
 }
 
@@ -135,102 +137,141 @@ export function upsertListView(
 	);
 }
 
-/** Schema columns the gear can offer. Hierarchy parent keys never paint, so they are omitted. */
-export function viewEditorColumns(
-	columns: readonly ManifestResourceColumn[],
-	hideKeys?: readonly string[]
-): ManifestResourceColumn[] {
-	const hide = new Set((hideKeys ?? []).filter((key) => typeof key === 'string' && key !== ''));
-	return columns.filter((column) => !hide.has(column.key));
+/**
+ * Column is the subject of a list filter, so the gear does not configure it.
+ * Same key (`accountType`), or a presence `include<Name>` gate (`hidden`, `retiredAt`).
+ */
+export function isServerFilterColumn(
+	column: ManifestResourceColumn,
+	filters: readonly ManifestListFilter[]
+): boolean {
+	if (filters.some((filter) => filter.key === column.key)) return true;
+	return columnGate(column, filters) !== null;
 }
 
 /**
- * Columns to paint.
- * `columnKeys === null` is All: the same set `visibleColumns` would show.
- * A saved view intersects that set with its keys (unknown keys drop, manifest order stays).
+ * Schema columns the gear can offer.
+ * Server-filter columns stay on the list and are omitted. The hierarchy parent column is included.
+ */
+export function viewEditorColumns(
+	columns: readonly ManifestResourceColumn[],
+	filters: readonly ManifestListFilter[]
+): ManifestResourceColumn[] {
+	return columns.filter((column) => !isServerFilterColumn(column, filters));
+}
+
+/**
+ * Host label for a presence filter. Strips a leading "Include " and capitalizes
+ * the remainder (`Include hidden` → `Hidden`). Other labels stay as published.
+ */
+export function presenceDisplayLabel(label: string): string {
+	const trimmed = label.trim();
+	const stripped = trimmed.replace(/^Include\s+/i, '').trim();
+	if (!stripped || stripped.toLowerCase() === trimmed.toLowerCase()) return trimmed;
+	return stripped.charAt(0).toUpperCase() + stripped.slice(1);
+}
+
+function visibleByDefault(
+	key: string,
+	columnKeys: readonly string[] | null,
+	hiddenOnAll: ReadonlySet<string>
+): boolean {
+	if (columnKeys === null) return !hiddenOnAll.has(key);
+	return columnKeys.includes(key);
+}
+
+/**
+ * Whether a paintable column is on screen before a live toggle.
+ * `columnKeys === null` is All: every column except `hiddenOnAll` (the hierarchy parent).
+ */
+export function columnShownForView(
+	key: string,
+	columnKeys: readonly string[] | null,
+	hiddenOnAll?: readonly string[]
+): boolean {
+	return visibleByDefault(key, columnKeys, new Set(hiddenOnAll ?? []));
+}
+
+/**
+ * Whether a bar checkbox is checked.
+ * A display toggle wins. Missing key uses the view (All hides `hiddenOnAll`).
+ */
+export function columnBarChecked(
+	key: string,
+	columnKeys: readonly string[] | null,
+	hiddenOnAll: readonly string[] | undefined,
+	displayToggles: Readonly<Record<string, boolean>>
+): boolean {
+	if (Object.prototype.hasOwnProperty.call(displayToggles, key)) {
+		return displayToggles[key] === true;
+	}
+	return columnShownForView(key, columnKeys, hiddenOnAll);
+}
+
+/**
+ * Columns to paint, in manifest order.
+ * Include-gates still apply. Unknown keys are dropped because only real columns are visited.
+ * `hiddenOnAll` stays off for the built-in All view (the hierarchy parent) until a view lists it.
  */
 export function columnsForView(
 	columns: readonly ManifestResourceColumn[],
 	filters: readonly ManifestListFilter[],
 	values: ListFilterValues,
 	columnKeys: readonly string[] | null,
-	options?: { hideKeys?: readonly string[] }
-): ManifestResourceColumn[] {
-	const visible = visibleColumns(columns, filters, values, options);
-	if (columnKeys === null) return visible;
-	const allow = new Set(columnKeys);
-	return visible.filter((column) => allow.has(column.key));
-}
-
-/**
- * Header substring boxes.
- * All (`quickFilterKeys === null`): every non-boolean painted column.
- * A saved view: painted non-boolean columns the view opted into.
- */
-export function headerQuickFilterKeys(
-	painted: readonly ManifestResourceColumn[],
-	quickFilterKeys: readonly string[] | null
-): string[] {
-	if (quickFilterKeys === null) {
-		return painted.filter(isFilterableColumn).map((column) => column.key);
+	options?: {
+		/** Hidden when `columnKeys` is null. Does not block a view that lists the key. */
+		hiddenOnAll?: readonly string[];
+		/**
+		 * Live show/hide for bar checkboxes. A listed key overrides the view.
+		 * Server-filter columns ignore this.
+		 */
+		displayToggles?: Readonly<Record<string, boolean>>;
 	}
-	const wanted = new Set(quickFilterKeys);
-	return painted
-		.filter((column) => isFilterableColumn(column) && wanted.has(column.key))
-		.map((column) => column.key);
-}
-
-function chipDisabledTitle(filter: ManifestListFilter | undefined): string {
-	const label = filter?.label?.trim() || 'That filter';
-	return `${label} is off, so those rows are not in the list`;
+): ManifestResourceColumn[] {
+	const paintable = visibleColumns(columns, filters, values);
+	const hiddenOnAll = options?.hiddenOnAll;
+	const toggles = options?.displayToggles ?? {};
+	return paintable.filter((column) => {
+		if (isServerFilterColumn(column, filters)) return true;
+		return columnBarChecked(column.key, columnKeys, hiddenOnAll, toggles);
+	});
 }
 
 /**
- * Boolean chips for a saved view, in schema order.
- * All (`columnKeys` or `quickFilterKeys` null) has none.
- * A chip whose include-gate is unchecked is disabled: it cannot see rows the server did not return.
+ * Header widget for a visible column. There is no opt-in.
+ * Booleans get yes / any / no. Every other type gets a text box.
  */
-export function booleanChipsForView(
+export function headerFilterControl(column: ManifestResourceColumn): HeaderFilterControl {
+	return column.type === 'boolean' ? 'boolean' : 'text';
+}
+
+/** One column opted onto the bar. The checkbox shows or hides that column. */
+export type ColumnBarFilter = {
+	key: string;
+	label: string;
+};
+
+/**
+ * Columns to paint as show/hide checkboxes, in manifest order.
+ * All (`columnFilterKeys === null` or empty) has none.
+ * Server list-filter columns stay out of this list (status group and option selects).
+ */
+export function columnBarFiltersForView(
 	columns: readonly ManifestResourceColumn[],
 	filters: readonly ManifestListFilter[],
-	values: ListFilterValues,
-	columnKeys: readonly string[] | null,
-	quickFilterKeys: readonly string[] | null
-): BooleanChipModel[] {
-	if (columnKeys === null || quickFilterKeys === null) return [];
-	const show = new Set(columnKeys);
-	const wanted = new Set(quickFilterKeys);
-	const chips: BooleanChipModel[] = [];
+	columnFilterKeys: readonly string[] | null
+): ColumnBarFilter[] {
+	if (columnFilterKeys === null || columnFilterKeys.length === 0) return [];
+	const wanted = new Set(columnFilterKeys);
+	const out: ColumnBarFilter[] = [];
 	for (const column of columns) {
-		if (column.type !== 'boolean' || !show.has(column.key) || !wanted.has(column.key)) continue;
-		const gate = columnGate(column, filters);
-		const gatedOff = gate !== null && values[gate] !== true;
-		const filter = gate ? filters.find((item) => item.key === gate) : undefined;
-		chips.push({
+		if (!wanted.has(column.key) || isServerFilterColumn(column, filters)) continue;
+		out.push({
 			key: column.key,
-			label: column.label,
-			disabled: gatedOff,
-			disabledTitle: gatedOff ? chipDisabledTitle(filter) : null
+			label: column.label.trim() || column.key
 		});
 	}
-	return chips;
-}
-
-/** Tri-state chip filter over rows already loaded. Disabled chips do not narrow. */
-export function filterRowsByChips(
-	rows: readonly Record<string, unknown>[],
-	chips: readonly { key: string; disabled?: boolean }[],
-	state: Readonly<Record<string, ChipTriState | undefined>>
-): Record<string, unknown>[] {
-	const active = chips.filter((chip) => {
-		if (chip.disabled) return false;
-		const value = state[chip.key];
-		return value === 'yes' || value === 'no';
-	});
-	if (active.length === 0) return [...rows];
-	return rows.filter((row) =>
-		active.every((chip) => row[chip.key] === (state[chip.key] === 'yes'))
-	);
+	return out;
 }
 
 /** Presence checkboxes to store with a view (only the checked ones). */

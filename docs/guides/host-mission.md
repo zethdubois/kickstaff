@@ -56,7 +56,7 @@ If the resource's save command (`detail.submitCommand`) can express an effect as
 | --------------- | ---- |
 | `query` | Not a button. Fills list/detail. |
 | `write` | Run by Save. |
-| `structural` (`gl-create`, `gl-import`) | A list-toolbar button only when the command has `params` and its name starts with `<resource>-`. That prefix is temporary discovery, not a resource pointer. `gl-import` has no `params`, so it stays off the page. |
+| `structural` (`gl-create`, `gl-import`) | A list-toolbar button when the command has `params` and its name starts with `<resource>-`. A `file` param opens a browser file picker; other params are the blank form. Empty `params` stay off the page. That prefix is temporary discovery, not a resource pointer. |
 | `shortcut` (`gl-hide`, `gl-retire`; `sugarFor` names the `write` command) | **Skipped.** CLI / console only. |
 | none | Unclassified. Not a button. |
 
@@ -73,7 +73,7 @@ Detail layout: skip null / empty readonly meta (no “Retired on: —”). Recor
 
 The console does not mount resource widgets. The page does not parse `log`.
 
-Saved list views are host chrome on list-detail pages, not manifest fields. A gear stores, per user, which columns to show and which client quick filters to offer. Presence include filters stay server-side. The built-in All view is not stored.
+Saved list views are host chrome on list-detail pages, not manifest fields. A gear stores which columns are visible and which columns sit on the bar as show/hide checkboxes. Header widgets appear on every visible column and are not a saved setting. A public view is selectable by other signed-in users and editable only by its owner. List filters stay server-side: presence checkboxes in a status group, and an exact filter with options as a select. Sort and header-widget text stay in browser prefs. The built-in All view is not stored.
 
 ### Known deviations (do not copy)
 
@@ -142,11 +142,11 @@ Wiki URLs on port **7097** are valid targeted reads when the wiki is running. Ag
 
 ### Structural params (0.10.0)
 
-`commands[].params` is the blank form for a structural command. The host paints a list-toolbar button when `role` is `structural`, `params` is non-empty, and the name starts with `<resource>-`. That prefix is temporary. `listButtonCandidateCommands` (every structural command) is not the toolbar.
+`commands[].params` is the blank form for a structural command. The host paints a left-side toolbar button when `role` is `structural`, the name starts with `<resource>-`, and `params` is non-empty. That prefix is temporary. The resource list command (`role: query`, the command that fills the table) sits on the right of that same row. `listButtonCandidateCommands` (every structural command) is not the toolbar.
 
-Each param is `name`, `label`, `flag`, `type`, `required`, and optional `options` / `clearValue`. An empty required field blocks submit. An empty optional with `clearValue` sends that literal. An empty optional without it is omitted. A boolean is omitted until the user sets it, then `true` or `false` is sent. The returned detail record is what opens and what is cached. Param `name` is not copied onto that record.
+Each param is `name`, `label`, `flag`, `type`, `required`, and optional `options` / `clearValue`. An empty required field blocks submit. An empty optional with `clearValue` sends that literal. An empty optional without it is omitted. A boolean is omitted until the user sets it, then `true` or `false` is sent. A param with `type: file` opens a browser file picker; the host stages the file and passes that server path as the flag value. The returned detail record is what opens and what is cached. Param `name` is not copied onto that record.
 
-`gl-import` has no `params`. Its `--csv` value is a server path.
+A structural command with no `params` is not a toolbar button and is not run with an empty argv. `gl-import` publishes no `params` today, so it stays off that button until the manifest marks a file param.
 
 ### Feedback this host still needs (open)
 

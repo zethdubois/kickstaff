@@ -63,8 +63,24 @@ describe('buildStructuralParamArgs', () => {
 });
 
 describe('structuralActionsForResource', () => {
-	it('keeps gl-create and skips import, other resources, and commands with no params', () => {
+	it('keeps structural commands that publish params and skips ones with none', () => {
 		const commands = parseManifestCommandList([
+			{
+				name: 'gl-import',
+				label: 'Import',
+				description: 'Import',
+				category: 'Kickagent',
+				execution: 'remote',
+				role: 'structural'
+			},
+			{
+				name: 'gl-list',
+				label: 'List accounts',
+				description: 'List',
+				category: 'Kickagent',
+				execution: 'remote',
+				role: 'query'
+			},
 			{
 				name: 'gl-create',
 				label: 'Create account',
@@ -73,14 +89,6 @@ describe('structuralActionsForResource', () => {
 				execution: 'remote',
 				role: 'structural',
 				params: [numberParam]
-			},
-			{
-				name: 'gl-import',
-				label: 'Import',
-				description: 'Import',
-				category: 'Kickagent',
-				execution: 'remote',
-				role: 'structural'
 			},
 			{
 				name: 'sites-list',
@@ -96,5 +104,35 @@ describe('structuralActionsForResource', () => {
 			['gl-create']
 		);
 		assert.deepEqual(structuralActionsForResource(commands, 'sites'), []);
+	});
+
+	it('keeps a file param and drops an unknown param type', () => {
+		const commands = parseManifestCommandList([
+			{
+				name: 'gl-import',
+				label: 'Import',
+				description: 'Import',
+				category: 'Kickagent',
+				execution: 'remote',
+				role: 'structural',
+				params: [
+					{ name: 'csv', label: 'CSV', flag: '--csv', type: 'file', required: true },
+					{ name: 'bogus', label: 'Bogus', flag: '--bogus', type: 'path', required: true }
+				]
+			}
+		]);
+		assert.deepEqual(commands[0]?.params, [
+			{
+				name: 'csv',
+				label: 'CSV',
+				flag: '--csv',
+				type: 'file',
+				required: true
+			}
+		]);
+		assert.deepEqual(
+			structuralActionsForResource(commands, 'gl').map((command) => command.name),
+			['gl-import']
+		);
 	});
 });

@@ -19,9 +19,10 @@ describe('listPrefs', () => {
 		assert.deepEqual(prefs, {
 			filterValues: { includeHidden: true, q: 'a' },
 			columnFilters: { name: 'cash' },
+			columnBarFilters: {},
 			sort: null,
 			activeViewId: null,
-			chipFilters: {}
+			displayToggles: {}
 		});
 		assert.ok(!isEmptyListPrefs(prefs));
 	});
@@ -32,15 +33,17 @@ describe('listPrefs', () => {
 		assert.ok(!isEmptyListPrefs(prefs));
 	});
 
-	it('keeps a view id and yes/no chips, and drops anything else', () => {
+	it('keeps a view id and display toggles, and drops the old chip tri-state', () => {
 		const id = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 		const prefs = normalizeListPrefs({
 			activeViewId: id.toUpperCase(),
-			chipFilters: { includeOnCashFlow: 'yes', hidden: 'maybe', name: 'no' }
+			displayToggles: { includeOnCashFlow: false, hidden: true, name: 'no' },
+			chipFilters: { includeOnCashFlow: 'yes', name: 'no' }
 		});
 		assert.equal(prefs.activeViewId, id);
-		assert.deepEqual(prefs.chipFilters, { includeOnCashFlow: 'yes', name: 'no' });
+		assert.deepEqual(prefs.displayToggles, { includeOnCashFlow: false, hidden: true });
 		assert.ok(!isEmptyListPrefs(prefs));
 		assert.equal(normalizeListPrefs({ activeViewId: 'not-a-uuid' }).activeViewId, null);
+		assert.deepEqual(normalizeListPrefs({ chipFilters: { hidden: 'yes' } }).displayToggles, {});
 	});
 });
