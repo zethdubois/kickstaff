@@ -73,6 +73,8 @@ Detail layout: skip null / empty readonly meta (no “Retired on: —”). Recor
 
 The console does not mount resource widgets. The page does not parse `log`.
 
+Saved list views are host chrome on list-detail pages, not manifest fields. A gear stores, per user, which columns to show and which client quick filters to offer. Presence include filters stay server-side. The built-in All view is not stored.
+
 ### Known deviations (do not copy)
 
 These exist because the app predates this mission. Prefer the generic path on every edit that touches them.
@@ -113,6 +115,7 @@ For each UI-backed resource, one block under `manifest.resources.<name>`:
 | ---- | --------------- |
 | `list.columns`, `rowsKey`, `primaryKey` | Draw the table from `data[rowsKey]` |
 | `list.filters[]` (`key`, `flag`, `type`, `match`, `label`) | Build filter controls and CLI args |
+| `list.hierarchy` (optional `{ parentKey, labelKey?, refKey? }`) | Parent/child list: hide parent column from the table; label-cell `↳` jumps to the parent row. When absent, host uses `/^parent/i` + detail `titleKey` / `name`; ref defaults by stripping `parent` (`parentNumber` → `number`) |
 | `detail.recordKey`, `titleKey`, `submitCommand`, `fields[]` | Show `data[recordKey]`; `editable` / `flag` / `options` / `clearValue` |
 | `update.fields` as `{ key, flag }` | Confirm save flags (detail `flag` is enough if they match) |
 | `version` on the resource block | Detect schema class (GL **v2** is the current list/detail target) |

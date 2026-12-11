@@ -277,6 +277,37 @@ export const klioPlans = pgTable(
 	})
 );
 
+/**
+ * Saved list-detail views for one signed-in user and resource.
+ * `isPublic` is reserved and stored false; this slice does not list other users' rows.
+ */
+export const listViews = pgTable(
+	'list_views',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		userId: uuid('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		resourceKey: text('resource_key').notNull(),
+		name: text('name').notNull(),
+		columnKeys: jsonb('column_keys').$type<string[]>().notNull(),
+		quickFilterKeys: jsonb('quick_filter_keys').$type<string[]>().notNull(),
+		/** Checked presence filters (`includeHidden`, …). Unchecked keys are omitted. */
+		presence: jsonb('presence').$type<Record<string, boolean>>().notNull().default({}),
+		isPublic: boolean('is_public').notNull().default(false),
+		createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull()
+	},
+	(t) => ({
+		userResourceName: uniqueIndex('list_views_user_resource_name').on(
+			t.userId,
+			t.resourceKey,
+			t.name
+		),
+		userResourceIdx: index('list_views_user_resource_idx').on(t.userId, t.resourceKey)
+	})
+);
+
 export type User = typeof users.$inferSelect;
 export type RentalLandingLink = typeof rentalLandingLinks.$inferSelect;
 export type DashboardLink = typeof dashboardLinks.$inferSelect;
@@ -286,3 +317,4 @@ export type OpsDatasetGrant = typeof opsDatasetGrants.$inferSelect;
 export type KlioConversation = typeof klioConversations.$inferSelect;
 export type KlioLineRow = typeof klioLines.$inferSelect;
 export type KlioPlanRow = typeof klioPlans.$inferSelect;
+export type ListViewRow = typeof listViews.$inferSelect;

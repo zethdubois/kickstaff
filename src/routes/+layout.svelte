@@ -442,6 +442,9 @@
       <label class="nav__location" class:nav__location--open={locationOpen}>
         <span class="nav__locationReadout" aria-hidden="true">
           <span class="nav__locationText">{locationReadout}</span>
+          {#if !locationOpen && pageLocation.note}
+            <span class="nav__locationNote">{" — "}{pageLocation.note}</span>
+          {/if}
           <span class="nav__locationCaret"></span>
         </span>
         <input
@@ -702,6 +705,14 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nav__locationNote {
+    flex: 0 0 auto;
+    font-size: 0.78rem;
+    font-weight: 400;
+    color: #4d8f68;
     white-space: nowrap;
   }
 

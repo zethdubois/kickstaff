@@ -19,7 +19,9 @@ describe('listPrefs', () => {
 		assert.deepEqual(prefs, {
 			filterValues: { includeHidden: true, q: 'a' },
 			columnFilters: { name: 'cash' },
-			sort: null
+			sort: null,
+			activeViewId: null,
+			chipFilters: {}
 		});
 		assert.ok(!isEmptyListPrefs(prefs));
 	});
@@ -28,5 +30,17 @@ describe('listPrefs', () => {
 		const prefs = normalizeListPrefs({ sort: { key: 'name', dir: 'desc' } });
 		assert.deepEqual(prefs.sort, { key: 'name', dir: 'desc' });
 		assert.ok(!isEmptyListPrefs(prefs));
+	});
+
+	it('keeps a view id and yes/no chips, and drops anything else', () => {
+		const id = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+		const prefs = normalizeListPrefs({
+			activeViewId: id.toUpperCase(),
+			chipFilters: { includeOnCashFlow: 'yes', hidden: 'maybe', name: 'no' }
+		});
+		assert.equal(prefs.activeViewId, id);
+		assert.deepEqual(prefs.chipFilters, { includeOnCashFlow: 'yes', name: 'no' });
+		assert.ok(!isEmptyListPrefs(prefs));
+		assert.equal(normalizeListPrefs({ activeViewId: 'not-a-uuid' }).activeViewId, null);
 	});
 });

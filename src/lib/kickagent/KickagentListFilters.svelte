@@ -3,6 +3,7 @@
   @component: KickagentListFilters.svelte
 -->
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import {
     buildListFilterArgs,
     type ListFilterValues,
@@ -29,6 +30,8 @@
     onClear?: () => void | Promise<void>;
     /** Help note drawn inside the submit button. */
     info?: string;
+    /** Far-right control on the filter row (saved-view gear). */
+    trailing?: Snippet;
   };
 
   let {
@@ -44,6 +47,7 @@
     canClear,
     onClear,
     info = "",
+    trailing,
   }: Props = $props();
 
   const shown = $derived(
@@ -134,6 +138,9 @@
           title="Reset filters, sort, and saved preferences to defaults"
           onclick={clearFilters}>Clear</button
         >
+        {#if trailing}
+          {@render trailing()}
+        {/if}
       </div>
     </div>
   </form>

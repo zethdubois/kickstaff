@@ -1,16 +1,23 @@
 /**
- * Current page location label for the site-header field.
+ * Current page location for the site-header field.
  * Pages publish the same string that used to be their in-page title.
- * The header shows it in the location field until that field is focused.
+ * An optional note is a short suffix (a row count). It is never part of the label.
+ * The header shows the label until the field is focused, and the note beside it when set.
  */
 
 let label = $state("");
-let owner = 0;
-let nextOwner = 0;
+let note = $state("");
+let labelOwner = 0;
+let nextLabelOwner = 0;
+let noteOwner = 0;
+let nextNoteOwner = 0;
 
 export const pageLocation = {
   get label(): string {
     return label;
+  },
+  get note(): string {
+    return note;
   },
 };
 
@@ -18,11 +25,24 @@ export const pageLocation = {
 export function usePageLocation(read: () => string): void {
   $effect(() => {
     const next = read().trim();
-    const token = ++nextOwner;
+    const token = ++nextLabelOwner;
     label = next;
-    owner = token;
+    labelOwner = token;
     return () => {
-      if (owner === token) label = "";
+      if (labelOwner === token) label = "";
+    };
+  });
+}
+
+/** Optional muted suffix. Empty string shows nothing. Same leave-cleanup as the label. */
+export function usePageLocationNote(read: () => string): void {
+  $effect(() => {
+    const next = read().trim();
+    const token = ++nextNoteOwner;
+    note = next;
+    noteOwner = token;
+    return () => {
+      if (noteOwner === token) note = "";
     };
   });
 }

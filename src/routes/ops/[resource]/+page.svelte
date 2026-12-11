@@ -5,6 +5,7 @@
   import { browser } from "$app/environment";
   import { invalidateAll } from "$app/navigation";
   import { onMount, untrack } from "svelte";
+  import { deleteListView, fetchListViews, saveListView } from "$lib/client/listViewsApi";
   import {
     insertOpsListRow,
     patchOpsListRow,
@@ -22,6 +23,8 @@
   import OpsResourceNav from "$lib/kickagent/OpsResourceNav.svelte";
   import KickagentListDetailSplitView from "$lib/kickagent/KickagentListDetailSplitView.svelte";
   import KickagentListFilters from "$lib/kickagent/KickagentListFilters.svelte";
+  import KickagentListViewGear from "$lib/kickagent/KickagentListViewGear.svelte";
+  import KickagentListViews from "$lib/kickagent/KickagentListViews.svelte";
   import KickagentStructuralAction from "$lib/kickagent/KickagentStructuralAction.svelte";
   import {
     buildListFilterArgs,
@@ -33,7 +36,17 @@
     normalizeListPrefs,
     type ListSort,
   } from "$lib/kickagent/listPrefs";
-  import { visibleColumns } from "$lib/kickagent/listTable";
+  import { resolveHierarchyParentKey } from "$lib/kickagent/listTable";
+  import {
+    booleanChipsForView,
+    columnsForView,
+    filterValuesWithPresence,
+    presenceFromFilterValues,
+    upsertListView,
+    type ChipTriState,
+    type ListViewDraft,
+    type ListViewRecord,
+  } from "$lib/kickagent/listViews";
   import {
     getManifestCommands,
     structuralActionsForResource,
@@ -50,7 +63,7 @@
     type ResourceTableModel,
   } from "$lib/kickagent/outcomeToTableModel";
   import { runManifestCommand } from "$lib/kickagent/runManifestCommand";
-  import { usePageLocation } from "$lib/client/pageLocation.svelte";
+  import { usePageLocation, usePageLocationNote } from "$lib/client/pageLocation.svelte";
 
   let { data } = $props();
 
@@ -79,6 +92,18 @@
   let filterValues = $state<ListFilterValues>({});
   let columnFilters = $state<Record<string, string>>({});
   let sort = $state<ListSort | null>(null);
+  let chipFilters = $state<Record<string, "yes" | "no">>({});
+  /** Saved view id. Null is the built-in All view. */
+  let activeViewId = $state<string | null>(null);
+  /** Null = All. A saved or unsaved view lists the column keys to show. */
+  let viewColumnKeys = $state<string[] | null>(null);
+  let viewQuickFilterKeys = $state<string[] | null>(null);
+  let savedViews = $state<ListViewRecord[]>([]);
+  let viewsReady = $state(false);
+  let viewsError = $state<string | null>(null);
+  let editorOpen = $state(false);
+  let editorError = $state<string | null>(null);
+  let viewsBusy = $state(false);
   let visibleCount = $state(0);
   /** Account returned by a structural command. The detail pane opens this record. */
   let revealRecord = $state<Record<string, unknown> | null>(null);
@@ -87,7 +112,9 @@
   let prefsBoundTo = $state<string | null>(null);
 
   const hasPrefs = $derived(
-    !isEmptyListPrefs(normalizeListPrefs({ filterValues, columnFilters, sort })),
+    !isEmptyListPrefs(
+      normalizeListPrefs({ filterValues, columnFilters, sort, activeViewId, chipFilters }),
+    ),
   );
 
   const datasetName = $derived(devConsole.dbStatus?.target ?? null);
@@ -103,14 +130,49 @@
   const table = $derived(
     schema && datasetName ? peekOpsList(resourceName, datasetName) : null,
   );
+  const rowNote = $derived(
+    !table
+      ? ""
+      : visibleCount === table.rows.length
+        ? `${table.rows.length} shown`
+        : `${visibleCount} of ${table.rows.length} shown`,
+  );
+  usePageLocationNote(() => rowNote);
+
+  /** Full-schema parent key; hide that column from the list (value stays on rows / detail). */
+  const hierarchyParentKey = $derived(
+    schema
+      ? resolveHierarchyParentKey(schema.columns, schema.hierarchy ?? null)
+      : null,
+  );
 
   const displayModel = $derived<ResourceTableModel | null>(
     table && schema
       ? {
           ...table,
-          columns: visibleColumns(table.columns, schema.filters, filterValues),
+          columns: columnsForView(
+            table.columns,
+            schema.filters,
+            filterValues,
+            viewColumnKeys,
+            {
+              hideKeys: hierarchyParentKey ? [hierarchyParentKey] : undefined,
+            },
+          ),
         }
       : null,
+  );
+
+  const booleanChips = $derived(
+    schema
+      ? booleanChipsForView(
+          schema.columns,
+          schema.filters,
+          filterValues,
+          viewColumnKeys,
+          viewQuickFilterKeys,
+        )
+      : [],
   );
 
   /** Text/range filters are replaced by column quick filters; only checkboxes reach the command. */
@@ -136,6 +198,15 @@
     filterValues = { ...saved.filterValues };
     columnFilters = { ...saved.columnFilters };
     sort = saved.sort;
+    chipFilters = { ...saved.chipFilters };
+    activeViewId = saved.activeViewId;
+    viewColumnKeys = null;
+    viewQuickFilterKeys = null;
+    savedViews = [];
+    viewsReady = false;
+    viewsError = null;
+    editorError = null;
+    editorOpen = false;
     notice = null;
     error = data.manifest.error && !getListDetailResource(name) ? data.manifest.error : null;
     fetchedKey = null;
@@ -149,16 +220,123 @@
       filterValues: $state.snapshot(filterValues),
       columnFilters: $state.snapshot(columnFilters),
       sort: $state.snapshot(sort),
+      activeViewId,
+      chipFilters: $state.snapshot(chipFilters),
     });
   });
 
-  /** Clear: filters, quick filters, sort, and the saved prefs; reload if the query changed. */
+  // View bodies come from the product DB. The active id is already in list prefs.
+  $effect(() => {
+    const name = resourceName;
+    if (!browser || prefsBoundTo !== name) return;
+    let cancelled = false;
+    void (async () => {
+      const loaded = await fetchListViews(name);
+      if (cancelled || prefsBoundTo !== name) return;
+      const id = untrack(() => activeViewId);
+      if (!loaded.ok) {
+        savedViews = [];
+        viewsError = loaded.message;
+        if (id) {
+          activeViewId = null;
+          viewColumnKeys = null;
+          viewQuickFilterKeys = null;
+        }
+      } else {
+        savedViews = loaded.views;
+        viewsError = null;
+        if (id) {
+          const view = loaded.views.find((item) => item.id === id);
+          if (view) {
+            viewColumnKeys = [...view.columnKeys];
+            viewQuickFilterKeys = [...view.quickFilterKeys];
+          } else {
+            activeViewId = null;
+            viewColumnKeys = null;
+            viewQuickFilterKeys = null;
+          }
+        }
+      }
+      viewsReady = true;
+    })();
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  function selectAllView() {
+    activeViewId = null;
+    viewColumnKeys = null;
+    viewQuickFilterKeys = null;
+  }
+
+  function selectSavedView(view: ListViewRecord) {
+    if (!schema) return;
+    activeViewId = view.id;
+    viewColumnKeys = [...view.columnKeys];
+    viewQuickFilterKeys = [...view.quickFilterKeys];
+    filterValues = filterValuesWithPresence(filterValues, schema.filters, view.presence);
+  }
+
+  function useDraft(draft: ListViewDraft, editingId: string | null) {
+    editorError = null;
+    viewColumnKeys = [...draft.columnKeys];
+    viewQuickFilterKeys = [...draft.quickFilterKeys];
+    activeViewId = editingId;
+  }
+
+  async function saveDraft(draft: ListViewDraft, editingId: string | null) {
+    if (!schema) return;
+    viewsBusy = true;
+    editorError = null;
+    const result = await saveListView(editingId, {
+      resource: resourceName,
+      name: draft.name,
+      columnKeys: draft.columnKeys,
+      quickFilterKeys: draft.quickFilterKeys,
+      presence: presenceFromFilterValues(schema.filters, filterValues),
+    });
+    viewsBusy = false;
+    if (!result.ok) {
+      editorError = result.message;
+      return;
+    }
+    savedViews = upsertListView(savedViews, result.view);
+    activeViewId = result.view.id;
+    viewColumnKeys = [...result.view.columnKeys];
+    viewQuickFilterKeys = [...result.view.quickFilterKeys];
+  }
+
+  async function deleteDraft(id: string) {
+    viewsBusy = true;
+    editorError = null;
+    const result = await deleteListView(id);
+    viewsBusy = false;
+    if (!result.ok) {
+      editorError = result.message;
+      return;
+    }
+    savedViews = savedViews.filter((view) => view.id !== id);
+    if (activeViewId === id) selectAllView();
+    editorOpen = false;
+  }
+
+  function setChip(key: string, state: ChipTriState) {
+    const next = { ...chipFilters };
+    if (state === "any") delete next[key];
+    else next[key] = state;
+    chipFilters = next;
+  }
+
+  /** Clear: filters, quick filters, sort, chips, and the active view; reload if the query changed. */
   async function clearAll() {
     const queryChanged =
       !!schema && buildListFilterArgs(presenceFilters(schema.filters), filterValues).length > 0;
     filterValues = {};
     columnFilters = {};
     sort = null;
+    chipFilters = {};
+    selectAllView();
     clearListPrefs(prefsKey);
     if (queryChanged) await runList([]);
   }
@@ -293,6 +471,22 @@
     </div>
   {:else}
     <div class="ops__chrome">
+      {#each structuralActions as action (action.name)}
+        <KickagentStructuralAction
+          command={action}
+          recordKey={resource.detail.recordKey}
+          onCreated={onCreated}
+        />
+      {/each}
+
+      {#if error}
+        <p class="ops__err" role="alert">{error}</p>
+      {/if}
+
+      {#if notice}
+        <p class="ops__empty">{notice}</p>
+      {/if}
+
       <KickagentListFilters
         filters={schema.filters}
         command={schema.command}
@@ -305,31 +499,39 @@
         canClear={hasPrefs}
         onClear={clearAll}
         info={`resources.${resourceName} list-detail. Filters, columns, and save flags come from the manifest.`}
+      >
+        {#snippet trailing()}
+          <KickagentListViewGear
+            open={editorOpen}
+            disabled={!viewsReady}
+            onToggle={() => (editorOpen = !editorOpen)}
+          />
+        {/snippet}
+      </KickagentListFilters>
+
+      <KickagentListViews
+        open={editorOpen}
+        columns={schema.columns}
+        filters={schema.filters}
+        {filterValues}
+        hideKeys={hierarchyParentKey ? [hierarchyParentKey] : []}
+        views={savedViews}
+        {viewsReady}
+        {viewsError}
+        {activeViewId}
+        appliedColumnKeys={viewColumnKeys}
+        chips={booleanChips}
+        {chipFilters}
+        busy={viewsBusy}
+        error={editorError}
+        onSelectAll={selectAllView}
+        onSelectView={selectSavedView}
+        onSave={saveDraft}
+        onUse={useDraft}
+        onDelete={deleteDraft}
+        onChip={setChip}
+        onClose={() => (editorOpen = false)}
       />
-
-      {#if error}
-        <p class="ops__err" role="alert">{error}</p>
-      {/if}
-
-      {#if notice}
-        <p class="ops__empty">{notice}</p>
-      {/if}
-
-      {#if table}
-        <p class="ops__count">
-          {visibleCount === table.rows.length
-            ? `${table.rows.length} shown`
-            : `${visibleCount} of ${table.rows.length} shown`}
-        </p>
-      {/if}
-
-      {#each structuralActions as action (action.name)}
-        <KickagentStructuralAction
-          command={action}
-          recordKey={resource.detail.recordKey}
-          onCreated={onCreated}
-        />
-      {/each}
     </div>
 
     {#if displayModel}
@@ -342,6 +544,9 @@
         {onRecordUpdated}
         bind:sort
         bind:columnFilters
+        quickFilterKeys={viewQuickFilterKeys}
+        chips={booleanChips}
+        {chipFilters}
         bind:visibleCount
         {revealRecord}
       />
@@ -403,14 +608,8 @@
     cursor: not-allowed;
   }
 
-  .ops__empty,
-  .ops__count {
+  .ops__empty {
     margin: 0.5rem 0 0;
     color: color-mix(in srgb, currentColor 60%, transparent);
-  }
-
-  .ops__count {
-    font-size: 0.85rem;
-    margin-bottom: 0;
   }
 </style>

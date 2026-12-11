@@ -171,6 +171,42 @@ describe('parseManifestResources', () => {
 		clearManifestResourceCache();
 	});
 
+	it('parses optional list.hierarchy when present', () => {
+		const parsed = parseManifestResources({
+			vendors: {
+				class: 'list-detail',
+				version: 2,
+				list: {
+					command: 'vendors-list',
+					primaryKey: 'id',
+					rowsKey: 'rows',
+					columns: [
+						{ key: 'code', label: 'Code', type: 'string' },
+						{ key: 'title', label: 'Title', type: 'string' },
+						{ key: 'ownerId', label: 'Owner', type: 'string' }
+					],
+					filters: [],
+					hierarchy: { parentKey: 'ownerId', labelKey: 'title', refKey: 'id' }
+				},
+				detail: {
+					command: 'vendors-show',
+					titleKey: 'title',
+					recordKey: 'vendor',
+					fields: [
+						{ key: 'id', label: 'Id', type: 'uuid', editable: false, flag: '--id' },
+						{ key: 'title', label: 'Title', type: 'string', editable: true, flag: '--title' },
+						{ key: 'ownerId', label: 'Owner', type: 'string', editable: true, flag: '--owner' }
+					]
+				}
+			}
+		});
+		assert.deepEqual(parsed?.listDetail.vendors?.list.hierarchy, {
+			parentKey: 'ownerId',
+			labelKey: 'title',
+			refKey: 'id'
+		});
+	});
+
 	it('returns null when nothing parseable', () => {
 		assert.equal(parseManifestResources({}), null);
 		assert.equal(

@@ -1,5 +1,6 @@
 /**
- * Generic list table helpers: sort, quick (substring) filter, column visibility.
+ * Generic list table helpers: sort, quick (substring) filter, column visibility,
+ * and optional parent/child hierarchy paint.
  * No resource-name constants — everything comes from manifest columns/filters.
  */
 
@@ -14,6 +15,33 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
 
 const NUMERIC_TYPES = new Set(['integer', 'number', 'money-dollars', 'percent-bps']);
 const DATE_TYPES = new Set(['datetime', 'date']);
+
+/**
+ * Child hierarchy affordance glyph. Display-only for filter/sort haystacks —
+ * those use the raw cell value. The list paints it as a jump-to-parent control.
+ */
+export const HIERARCHY_CHILD_MARK = '↳';
+
+/** Optional publisher hint: `list.hierarchy` when present. */
+export type ListHierarchyHint = {
+	parentKey: string;
+	labelKey?: string;
+	/** Column on the parent row that `row[parentKey]` matches (`number`, `id`, …). */
+	refKey?: string;
+};
+
+/** Column key looks like a parent pointer (`parentNumber`, `parentId`, …). */
+function looksLikeParentKey(key: string): boolean {
+	return /^parent/i.test(key);
+}
+
+/** `parentNumber` → `number`, `parentId` → `id`. */
+function stripParentPrefix(key: string): string | null {
+	const match = /^parent(.+)$/i.exec(key);
+	const rest = match?.[1];
+	if (!rest) return null;
+	return rest.charAt(0).toLowerCase() + rest.slice(1);
+}
 
 /** Boolean columns have no quick filter (they read yes/no). */
 export function isFilterableColumn(column: ManifestResourceColumn): boolean {
@@ -141,10 +169,122 @@ export function columnGate(
 export function visibleColumns(
 	columns: readonly ManifestResourceColumn[],
 	filters: readonly ManifestListFilter[],
-	values: ListFilterValues
+	values: ListFilterValues,
+	options?: { hideKeys?: readonly string[] }
 ): ManifestResourceColumn[] {
+	const hide = new Set(
+		(options?.hideKeys ?? []).filter((key) => typeof key === 'string' && key !== '')
+	);
 	return columns.filter((column) => {
+		if (hide.has(column.key)) return false;
 		const gate = columnGate(column, filters);
 		return gate === null || values[gate] === true;
 	});
+}
+
+/**
+ * Parent-link field for hierarchy paint / jump (any list-detail resource).
+ *
+ * 1. Prefer `list.hierarchy.parentKey` when the publisher sets it and that key
+ *    is a list column.
+ * 2. Else the first list column whose key matches `/^parent/i`
+ *    (`parentNumber`, `parentId`, `parentCode`, …).
+ *
+ * Resolve against the full list schema (before hiding the parent column).
+ * Resources with no such column get no hierarchy paint.
+ */
+export function resolveHierarchyParentKey(
+	columns: readonly ManifestResourceColumn[],
+	hint?: ListHierarchyHint | null
+): string | null {
+	const hinted = hint?.parentKey?.trim();
+	if (hinted && columns.some((c) => c.key === hinted)) return hinted;
+	const found = columns.find((c) => looksLikeParentKey(c.key));
+	return found?.key ?? null;
+}
+
+/**
+ * Label/name column that shows the child jump control.
+ *
+ * Prefer `list.hierarchy.labelKey`, then detail `titleKey`, then a `name`
+ * column, then the first non-parent string column.
+ */
+export function resolveHierarchyLabelKey(
+	columns: readonly ManifestResourceColumn[],
+	options?: {
+		hint?: ListHierarchyHint | null;
+		titleKey?: string | null;
+	}
+): string | null {
+	const candidates = [
+		options?.hint?.labelKey?.trim(),
+		options?.titleKey?.trim(),
+		columns.some((c) => c.key === 'name') ? 'name' : undefined
+	];
+	for (const key of candidates) {
+		if (key && columns.some((c) => c.key === key)) return key;
+	}
+	const fallback = columns.find(
+		(c) => c.type === 'string' && !looksLikeParentKey(c.key)
+	);
+	return fallback?.key ?? null;
+}
+
+/**
+ * Column on the parent row that `row[parentKey]` must match.
+ *
+ * 1. `list.hierarchy.refKey` when that column exists.
+ * 2. Strip `parent` prefix: `parentNumber` → `number`, `parentId` → `id`.
+ * 3. Else `primaryKey` when `parentId`-style or no better match.
+ */
+export function resolveHierarchyRefKey(
+	columns: readonly ManifestResourceColumn[],
+	parentKey: string,
+	options?: {
+		hint?: ListHierarchyHint | null;
+		primaryKey?: string | null;
+	}
+): string | null {
+	const hinted = options?.hint?.refKey?.trim();
+	if (hinted && columns.some((c) => c.key === hinted)) return hinted;
+
+	const stripped = stripParentPrefix(parentKey);
+	if (stripped && columns.some((c) => c.key === stripped)) return stripped;
+
+	const primary = options?.primaryKey?.trim();
+	if (primary && columns.some((c) => c.key === primary)) return primary;
+	if (stripped === 'id' && primary) return primary;
+	return stripped;
+}
+
+/** True when the row's parent field is non-empty (this row is a child). */
+export function rowHasParent(row: Row, parentKey: string): boolean {
+	return !isBlank(row[parentKey]);
+}
+
+/**
+ * Find the parent row in a (usually displayed) row list by matching
+ * `parentValue` to `row[refKey]`.
+ */
+export function findHierarchyParentRow(
+	rows: readonly Row[],
+	parentValue: unknown,
+	refKey: string
+): Row | undefined {
+	if (isBlank(parentValue)) return undefined;
+	const needle = String(parentValue).trim();
+	return rows.find((row) => {
+		const value = row[refKey];
+		return !isBlank(value) && String(value).trim() === needle;
+	});
+}
+
+/** Tooltip / title for the child jump control. */
+export function hierarchyJumpTitle(
+	parentValue: unknown,
+	parentPresent: boolean
+): string {
+	const id = isBlank(parentValue) ? '' : String(parentValue).trim();
+	if (!id) return 'Jump to parent';
+	return parentPresent ? `Jump to parent ${id}` : `Parent ${id} not in this list`;
 }

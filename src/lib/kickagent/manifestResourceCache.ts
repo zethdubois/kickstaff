@@ -71,6 +71,14 @@ export type ManifestUnitsResource = {
 	update?: ManifestUnitsUpdateResource;
 };
 
+/** Optional publisher hint for parent/child list paint (`list.hierarchy`). */
+export type ManifestListHierarchy = {
+	parentKey: string;
+	labelKey?: string;
+	/** Column on the parent row that `row[parentKey]` matches. */
+	refKey?: string;
+};
+
 /** Shared list columns for presentationRef resolution. */
 export type ManifestListSchema = {
 	command: string;
@@ -78,6 +86,8 @@ export type ManifestListSchema = {
 	rowsKey: string;
 	columns: ManifestResourceColumn[];
 	filters?: ManifestListFilter[];
+	/** When set, host hierarchy paint uses these keys; else host convention. */
+	hierarchy?: ManifestListHierarchy;
 };
 
 /** list-detail class field (resource version ≥ 2). */
@@ -396,6 +406,20 @@ function parseListDetailFields(raw: unknown): ManifestListDetailField[] {
 	return out;
 }
 
+function parseListHierarchy(raw: unknown): ManifestListHierarchy | undefined {
+	if (!raw || typeof raw !== 'object') return undefined;
+	const o = raw as Record<string, unknown>;
+	const parentKey = typeof o.parentKey === 'string' ? o.parentKey.trim() : '';
+	if (!parentKey) return undefined;
+	const labelKey = typeof o.labelKey === 'string' ? o.labelKey.trim() : '';
+	const refKey = typeof o.refKey === 'string' ? o.refKey.trim() : '';
+	return {
+		parentKey,
+		...(labelKey ? { labelKey } : {}),
+		...(refKey ? { refKey } : {})
+	};
+}
+
 function parseListDetailList(raw: unknown): ManifestListDetailList | null {
 	if (!raw || typeof raw !== 'object') return null;
 	const o = raw as Record<string, unknown>;
@@ -412,6 +436,7 @@ function parseListDetailList(raw: unknown): ManifestListDetailList | null {
 	const sortKeys = Array.isArray(o.sortKeys)
 		? o.sortKeys.filter((k): k is string => typeof k === 'string')
 		: undefined;
+	const hierarchy = parseListHierarchy(o.hierarchy);
 	return {
 		command,
 		...(label ? { label } : {}),
@@ -420,7 +445,8 @@ function parseListDetailList(raw: unknown): ManifestListDetailList | null {
 		columns,
 		filters: parseFilters(o.filters),
 		...(defaultLimit !== undefined ? { defaultLimit } : {}),
-		...(sortKeys && sortKeys.length > 0 ? { sortKeys } : {})
+		...(sortKeys && sortKeys.length > 0 ? { sortKeys } : {}),
+		...(hierarchy ? { hierarchy } : {})
 	};
 }
 

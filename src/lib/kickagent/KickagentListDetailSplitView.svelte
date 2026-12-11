@@ -16,10 +16,21 @@
   import {
     effectiveSort,
     filterRows,
-    isFilterableColumn,
+    findHierarchyParentRow,
+    HIERARCHY_CHILD_MARK,
+    hierarchyJumpTitle,
     nextSort,
+    resolveHierarchyLabelKey,
+    resolveHierarchyParentKey,
+    resolveHierarchyRefKey,
+    rowHasParent,
     sortRows,
   } from "./listTable";
+  import {
+    filterRowsByChips,
+    headerQuickFilterKeys,
+    type ChipTriState,
+  } from "./listViews";
   import type { ManifestListDetailResource } from "./manifestResourceCache";
   import type { ResourceTableModel } from "./outcomeToTableModel";
   import { runManifestCommand } from "./runManifestCommand";
@@ -39,6 +50,15 @@
     sort?: ListSort | null;
     /** Quick substring filter per column key. */
     columnFilters?: Record<string, string>;
+    /**
+     * Saved-view quick filters. `null` is All: a header box on every non-boolean column.
+     * An array limits header boxes to those keys (booleans use chips instead).
+     */
+    quickFilterKeys?: readonly string[] | null;
+    /** Boolean chips for the active view. Disabled chips do not narrow rows. */
+    chips?: readonly { key: string; disabled?: boolean }[];
+    /** Chip tri-state. Absent keys are any. */
+    chipFilters?: Record<string, Exclude<ChipTriState, "any">>;
     /** Rows left after quick filters (for "x of y shown"). */
     visibleCount?: number;
     /**
@@ -58,18 +78,64 @@
     onRecordUpdated,
     sort = $bindable(null),
     columnFilters = $bindable({}),
+    quickFilterKeys = null,
+    chips = [],
+    chipFilters = {},
     visibleCount = $bindable(0),
     revealRecord = null,
   }: Props = $props();
 
   const activeSort = $derived(effectiveSort(model.columns, sort));
+  const headerFilterKeySet = $derived(
+    new Set(headerQuickFilterKeys(model.columns, quickFilterKeys)),
+  );
   const displayRows = $derived(
     sortRows(
-      filterRows(model.rows, model.columns, columnFilters),
+      filterRowsByChips(
+        filterRows(model.rows, model.columns, columnFilters),
+        chips,
+        chipFilters,
+      ),
       model.columns,
       activeSort,
     ),
   );
+
+  /**
+   * Hierarchy keys from the full list schema (parent column may be hidden from
+   * model.columns). Jump matches parent field → ref column in displayed rows.
+   */
+  const hierarchyHint = $derived(resource.list.hierarchy ?? null);
+  const hierarchyParentKey = $derived(
+    resolveHierarchyParentKey(resource.list.columns, hierarchyHint),
+  );
+  const hierarchyLabelKey = $derived(
+    resolveHierarchyLabelKey(resource.list.columns, {
+      hint: hierarchyHint,
+      titleKey: resource.detail.titleKey,
+    }),
+  );
+  const hierarchyRefKey = $derived(
+    hierarchyParentKey
+      ? resolveHierarchyRefKey(resource.list.columns, hierarchyParentKey, {
+          hint: hierarchyHint,
+          primaryKey: model.primaryKey,
+        })
+      : null,
+  );
+
+  function jumpToParent(event: MouseEvent, row: Record<string, unknown>) {
+    event.stopPropagation();
+    event.preventDefault();
+    if (!hierarchyParentKey || !hierarchyRefKey) return;
+    const parent = findHierarchyParentRow(
+      displayRows,
+      row[hierarchyParentKey],
+      hierarchyRefKey,
+    );
+    if (!parent) return;
+    void selectRow(parent);
+  }
 
   $effect(() => {
     visibleCount = displayRows.length;
@@ -439,7 +505,7 @@
                     : "none"}
               >
                 <div class="thInner">
-                  {#if isFilterableColumn(column)}
+                  {#if headerFilterKeySet.has(column.key)}
                     <input
                       class="colFilter"
                       type="text"
@@ -481,6 +547,20 @@
           {/if}
           {#each displayRows as row, index (`${rowId(row) ?? index}`)}
             {@const id = rowId(row)}
+            {@const isChild =
+              hierarchyParentKey != null &&
+              rowHasParent(row, hierarchyParentKey)}
+            {@const parentValue =
+              hierarchyParentKey != null ? row[hierarchyParentKey] : null}
+            {@const parentRow =
+              isChild && hierarchyRefKey
+                ? findHierarchyParentRow(
+                    displayRows,
+                    parentValue,
+                    hierarchyRefKey,
+                  )
+                : undefined}
+            {@const parentPresent = parentRow != null}
             <tr
               data-row-id={id ?? undefined}
               class:selected={id != null && id === selectedId}
@@ -501,11 +581,33 @@
               }}
             >
               {#each model.columns as column (column.key)}
+                {@const showJump =
+                  isChild && column.key === hierarchyLabelKey}
                 <td class:tdBool={column.type === "boolean"}>
                   {#if column.type === "boolean"}
                     <KickagentBoolMark value={row[column.key]} />
                   {:else}
-                    {formatPresentationCell(row[column.key], column.type)}
+                    {#if showJump}
+                      <button
+                        type="button"
+                        class="childJump"
+                        class:childJump--missing={!parentPresent}
+                        disabled={!parentPresent}
+                        title={hierarchyJumpTitle(parentValue, parentPresent)}
+                        aria-label={hierarchyJumpTitle(
+                          parentValue,
+                          parentPresent,
+                        )}
+                        onclick={(event) => jumpToParent(event, row)}
+                      >
+                        <span class="childJumpGlyph" aria-hidden="true"
+                          >{HIERARCHY_CHILD_MARK}</span
+                        >
+                      </button>
+                    {/if}{formatPresentationCell(
+                      row[column.key],
+                      column.type,
+                    )}
                   {/if}
                 </td>
               {/each}
@@ -706,6 +808,42 @@
   .thBool,
   .tdBool {
     text-align: center;
+  }
+
+  /* Jump-to-parent control: glyph stays compact; hit area ~2.5× wider. */
+  .childJump {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-width: 1.6em;
+    padding: 0 0.35em;
+    margin: 0 0.15em 0 -0.15em;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    font: inherit;
+    line-height: 1;
+    color: inherit;
+    opacity: 0.5;
+    cursor: pointer;
+    vertical-align: baseline;
+  }
+
+  .childJump:hover:not(:disabled),
+  .childJump:focus-visible:not(:disabled) {
+    opacity: 0.9;
+    background: color-mix(in srgb, currentColor 8%, transparent);
+  }
+
+  .childJump:disabled,
+  .childJump--missing {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  .childJumpGlyph {
+    pointer-events: none;
   }
 
   .thBool .thInner {
